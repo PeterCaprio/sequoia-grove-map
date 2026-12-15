@@ -10,3 +10,4 @@ data/veg/x/
 data/veg/cvx/
 output/*.png
 .env
+data/crops/

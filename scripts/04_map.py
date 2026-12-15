@@ -134,6 +134,34 @@ for geom in wb.geometry:
     for p in (geom.geoms if geom.geom_type.startswith('Multi') else [geom]):
         ax.add_patch(MPoly(np.array(p.exterior.coords)[:, :2], closed=True, fc='#8FB4C1', ec='#4F7C8F', lw=0.5, zorder=3.2))
 
+# --- farmland: DWR 2023 field polygons coloured like the valley from orbit (greens for crops and orchards, browns for bare and fallow ground)
+from matplotlib.collections import PolyCollection
+crops = gpd.read_file(D + 'crops.gpkg')
+CROP_PAL = {   # class -> list of (colour, weight)
+    'C':  [('#55713C', .45), ('#4A6636', .3), ('#628044', .25)],                       # citrus & subtropical: dark evergreen
+    'D':  [('#7D9A50', .35), ('#8DA85C', .25), ('#6F8D48', .2), ('#A2A872', .2)],      # deciduous orchards & nuts
+    'V':  [('#8E9B5A', .4), ('#A1A064', .3), ('#B2A874', .3)],                         # vineyards
+    'G':  [('#C8B46F', .4), ('#D6C688', .25), ('#A9B263', .2), ('#BFA866', .15)],      # grain & hay
+    'F':  [('#8FAD58', .3), ('#B09B6E', .25), ('#C2AE7C', .2), ('#7C9E4F', .25)],      # field crops
+    'P':  [('#9DB46A', .5), ('#8FA95F', .3), ('#B3BE80', .2)],                         # pasture
+    'T':  [('#86A950', .4), ('#9CB466', .3), ('#B09B6E', .3)],                         # truck, nursery & berry
+    'I':  [('#A88F69', .4), ('#B7A07A', .35), ('#9A8560', .25)],                       # idle: bare ground
+    'X':  [('#B39C76', .5), ('#A58E69', .3), ('#C2AE8A', .2)],                         # unclassified fallow
+    'YP': [('#A8A072', .4), ('#B7AD84', .3), ('#9BA568', .3)],                         # young orchards: bare soil between rows
+}
+rng_c = np.random.default_rng(23)
+fc_, ec_, polys_ = [], [], []
+for cls_, geom in zip(crops.cls, crops.geometry):
+    pal = CROP_PAL.get(cls_)
+    if pal is None: continue
+    cols, wts = zip(*pal); c0 = np.array(_hex(cols[rng_c.choice(len(cols), p=np.array(wts) / sum(wts))])) if False else None
+    cc = cols[rng_c.choice(len(cols), p=np.array(wts) / sum(wts))]
+    rgb_ = np.array([int(cc[i:i + 2], 16) for i in (1, 3, 5)]) / 255.0 * (1 + rng_c.normal(0, 0.035))
+    for pg in (geom.geoms if geom.geom_type.startswith('Multi') else [geom]):
+        polys_.append(np.array(pg.exterior.coords)[:, :2]); fc_.append(np.clip(rgb_, 0, 1))
+        ec_.append(np.clip(rgb_ * 0.86, 0, 1))
+ax.add_collection(PolyCollection(polys_, facecolors=fc_, edgecolors=ec_, linewidths=0.25, alpha=0.9, zorder=0.6))
+
 # --- roads (state routes, park roads, paved Forest Service roads)
 roads = gpd.read_file(D + 'roads.gpkg')
 ROAD_COL = '#6A5640'
@@ -163,14 +191,16 @@ for _, r in trees.iterrows():
 fig.canvas.draw()
 REN = fig.canvas.get_renderer()
 placed = []
+PXS = DPI / 100.0                       # pixel constants below are tuned at 100 dpi
 def bb_of(t, pad=1.5):
+    pad = pad * PXS
     b = t.get_window_extent(REN); return (b.x0 - pad, b.y0 - pad, b.x1 + pad, b.y1 + pad)
 def hit(b):
     for q in placed:
         if not (b[2] < q[0] or b[0] > q[2] or b[3] < q[1] or b[1] > q[3]): return True
     return False
 def in_map(b):
-    p0 = ax.transData.transform((X0, Y0)); p1 = ax.transData.transform((X1, Y1)); m = 6
+    p0 = ax.transData.transform((X0, Y0)); p1 = ax.transData.transform((X1, Y1)); m = 6 * PXS
     return b[0] > p0[0] + m and b[2] < p1[0] - m and b[1] > p0[1] + m and b[3] < p1[1] - m
 def inch2d(di): return di * INCH_M
 from shapely.prepared import prep as _prep
@@ -382,14 +412,14 @@ rM_px = rM * 0 + BR * DPI                     # badge radius in pixels
 BADGE_PX = [Point(*ax.transData.transform((x_, y_))) for x_, y_ in zip(g.bx, g.by)] + [Point(*ax.transData.transform((p_.x, p_.y))) for p_ in trees.pt]
 def _hit_boxes_line(ls):
     for q in placed:
-        if (q[2] - q[0] < 26 and q[3] - q[1] < 26): continue          # small reserve boxes / leader ticks: handled by the badge test below
+        if (q[2] - q[0] < 26 * PXS and q[3] - q[1] < 26 * PXS): continue          # small reserve boxes / leader ticks: handled by the badge test below
         if ls.intersects(_box(*q)): return True
     for bp in BADGE_PX:
         if ls.distance(bp) < 0.1 * DPI: return True
     return False
 def text_size_px(s, size):
     f = CORMI('SemiBold', size); ext = TextPath((0, 0), s, prop=f).get_extents()
-    return ext.width / 72.0 * DPI + 4, size * 1.18 / 72.0 * DPI
+    return ext.width / 72.0 * DPI + 4 * PXS, size * 1.18 / 72.0 * DPI
 GAPS = [0.05, 0.10, 0.17, 0.26, 0.38, 0.52, 0.70, 0.95, 1.25, 1.6, 2.0]
 ANGS = np.radians(np.arange(0, 360, 22.5)); ANGS_F = np.radians(np.arange(0, 360, 11.25))
 DBGC = {}
@@ -414,7 +444,7 @@ def try_label(r, size, max_gap):
                 v = np.array([nx_, ny_]) - C; L = np.hypot(*v)
                 if L < rp * 1.25: DBGC['short'] = DBGC.get('short', 0) + 1; continue
                 u = v / L
-                p0 = C + u * (max(rp * 1.2, 0.105 * DPI) + 1.5); p1 = np.array([nx_, ny_]) - u * 1.5
+                p0 = C + u * (max(rp * 1.2, 0.105 * DPI) + 1.5 * PXS); p1 = np.array([nx_, ny_]) - u * 1.5 * PXS
                 ls = _LS([tuple(p0), tuple(p1)])
                 if any(ls.intersects(q) for q in leaders): DBGC['lead'] = DBGC.get('lead', 0) + (1 if dbg else 0); continue
                 if _hit_boxes_line(ls): DBGC['lbox'] = DBGC.get('lbox', 0) + (1 if dbg else 0); continue
@@ -460,7 +490,7 @@ for _, r in items.sort_values(['tree', 'big', 'dens', 'Acres'], ascending=[False
         ax.plot([a0[0], a1[0]], [a0[1], a1[1]], color=RUST_D, lw=0.55, alpha=0.9, zorder=11, solid_capstyle='round')
         leaders.append(ls)
         for tt in np.linspace(0, 1, 6)[1:-1]:
-            px_ = p0 + (p1 - p0) * tt; placed.append((px_[0] - 2, px_[1] - 2, px_[0] + 2, px_[1] + 2))
+            px_ = p0 + (p1 - p0) * tt; placed.append((px_[0] - 2 * PXS, px_[1] - 2 * PXS, px_[0] + 2 * PXS, px_[1] + 2 * PXS))
 print('unlabelled groves:', unlabelled, DBGC)
 
 place_peaks(False)
@@ -721,6 +751,7 @@ ov.plot([MX, RR], [FY + 0.26, FY + 0.26], color=INK, lw=0.7)
 src = [('Groves & stoic trees', 'OGS Groves 2023 (92 groves + 4 stoic trees range-wide), compiled by the USDA Forest Service Pacific Southwest Region Mapping & Remote Sensing Team, Sequoia & Kings Canyon NPs, BLM, Save the Redwoods League and UC; hosted by GreenInfo Network. Groves north of Nelder are off this map.'),
        ('Habitat', 'USDA Forest Service Region 5 Existing Vegetation (CALVEG), South Sierra and Central Valley zones; regional dominance types grouped by dominant vegetation. Rock shown is CALVEG “Barren”.'),
        ('Terrain', 'USGS/NASA SRTM 1-arc-second elevation (AWS Terrain Tiles); multidirectional hillshade; elevations are surface heights, ±20 m.'),
+       ('Farmland', 'California Department of Water Resources, 2023 Statewide Crop Mapping (final); crop classes shown as greens (crops, orchards, vineyards) and browns (idle and fallow).'),
        ('Hydrography & names', 'USGS National Hydrography Dataset (HU4 1803) and Watershed Boundary Dataset (HUC-8 watersheds); USGS Geographic Names Information System.'),
        ('Roads', 'Caltrans State Highway Network; NPS Sequoia & Kings Canyon road centerlines; USFS Enterprise Data Warehouse National Forest System roads (paved arterial and collector roads).'),
        ('Public lands', 'National Park Service land-resources boundary data; USDA Forest Service Enterprise Data Warehouse (wilderness, Giant Sequoia National Monument).')]
@@ -731,6 +762,6 @@ for k, (a, b) in enumerate(src):
     if len(wl) > 1:
         # second line (rare) shifts remaining rows: handled by short sources above
         otext(MX + 2.1, FY - k * 0.2 - 0.15, wl[1], CORM('Medium', 9.5), color=INK2)
-otext(RR, 1.02, 'Projection: UTM Zone 11N (NAD83)  ·  Hillshade az 315°  ·  Map & design: generated with Claude Code', CORMI('Medium', 10), color=INK2, ha='right')
+otext(RR, 1.02, 'Projection: UTM Zone 11N (NAD83)  ·  Hillshade az 315°  ·  Map by Peter Caprio  ·  Generated with Claude Code', CORMI('Medium', 10), color=INK2, ha='right')
 fig.savefig(OUT, dpi=DPI, facecolor=PAPER)
 print('saved', OUT)

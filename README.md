@@ -2,7 +2,7 @@
 
 Wall-art map of the giant sequoia groves of the southern Sierra Nevada (western slope, Kings River to Deer Creek), 24 × 36 in. The map shows the 83 named groves, numbered north to south within each river watershed, with acreage and mean elevation in the legend. The four stoic trees are marked separately with diamonds. Terrain is colored by USFS CALVEG habitat under a multidirectional hillshade.
 
-Final output: `output/Giant_Sequoia_Groves_Southern_Sierra_24x36.jpg` (200 dpi).
+Final output: `output/Giant_Sequoia_Groves_Southern_Sierra_24x36.jpg` (300 dpi, 7200 × 10800 px; a PDF copy sits beside it).
 
 ## Pipeline
 
@@ -12,7 +12,8 @@ Python 3 with numpy, scipy, geopandas, rasterio, pyogrio, shapely, matplotlib, p
 python3 scripts/01_prep.py     # frame, DEM, grove stats, names, hydrography -> data/proc/
 python3 scripts/03_veg.py      # CALVEG -> broad habitat raster -> data/proc/veg.npy
 python3 scripts/05_roads.py data/roads/   # roads -> data/roads.gpkg (raw downloads in data/roads/)
-python3 scripts/04_map.py 200 output/map.png
+python3 scripts/06_crops.py data/crops/i15_Crop_Mapping_Final_2023.shp   # farmland -> data/crops.gpkg
+python3 scripts/04_map.py 300 output/map.png
 ```
 
 `scripts/02_map.py` is the earlier wide-frame version. `scripts/terrain.py` holds the hillshade and habitat rendering. Fonts (Cinzel, Cormorant Garamond, EB Garamond, Playfair Display; SIL OFL) are in `fonts/`.
@@ -29,6 +30,7 @@ Large downloads are not committed. Put them under `data/` as the scripts expect.
 | Hydrography | USGS NHD HU4 1803 and WBD (HUC-8) |
 | Place names | USGS GNIS |
 | Roads | Caltrans State Highway Network (SHN Odometer); NPS Sequoia & Kings Canyon road centerlines; USFS EDW National Forest System roads (paved arterial/collector). Processed copy: `data/roads.gpkg` |
+| Farmland | California DWR Statewide Crop Mapping 2023 (final) field polygons; processed copy `data/crops.gpkg` (`scripts/06_crops.py`) |
 | Public lands | NPS boundaries; USFS EDW (wilderness, Giant Sequoia National Monument) |
 
 CALVEG dominance types are grouped into 15 broad assemblages in `scripts/03_veg.py`. "Barren" is shown as rock.
