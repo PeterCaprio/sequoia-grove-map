@@ -134,6 +134,16 @@ for geom in wb.geometry:
     for p in (geom.geoms if geom.geom_type.startswith('Multi') else [geom]):
         ax.add_patch(MPoly(np.array(p.exterior.coords)[:, :2], closed=True, fc='#8FB4C1', ec='#4F7C8F', lw=0.5, zorder=3.2))
 
+# --- roads (state routes, park roads, paved Forest Service roads)
+roads = gpd.read_file(D + 'roads.gpkg')
+ROAD_COL = '#6A5640'
+for cls, lw, a, casing in (('forest', 0.45, 0.75, 0.0), ('park', 0.95, 0.95, 1.0), ('state', 1.15, 1.0, 1.0)):
+    for geom in roads[roads.cls == cls].geometry:
+        for ln in (geom.geoms if geom.geom_type.startswith('Multi') else [geom]):
+            xy = np.array(ln.coords)
+            if casing: ax.plot(xy[:, 0], xy[:, 1], color=HALO, lw=lw + 1.3, alpha=0.7, zorder=3.4, solid_capstyle='round')
+            ax.plot(xy[:, 0], xy[:, 1], color=ROAD_COL, lw=lw, alpha=a, zorder=3.5, solid_capstyle='round')
+
 # ------------------------------------------------------------------ groves & trees on map
 def draw_grove(r):
     geoms = r.geometry.geoms if r.geometry.geom_type.startswith('Multi') else [r.geometry]
@@ -218,7 +228,7 @@ def clear_of_labels(seg, pad=5):
 def best_path(lines, need_m, margin_m=2500, maxang=62, avoid=True):
     geoms = []
     for ln in lines: geoms += list(ln.geoms) if ln.geom_type.startswith('Multi') else [ln]
-    mg = linemerge(unary_union(geoms)); parts = list(mg.geoms) if mg.geom_type == 'MultiLineString' else [mg]
+    uu = unary_union(geoms); mg = uu if uu.geom_type == 'LineString' else linemerge(uu); parts = list(mg.geoms) if mg.geom_type == 'MultiLineString' else [mg]
     inner = box(X0 + margin_m, Y0 + margin_m, X1 - margin_m, Y1 - margin_m); best = None
     for p in parts:
         if p.length < need_m * 1.02: continue
@@ -321,24 +331,18 @@ for _, r in g.iterrows():
     if not r.small: reserve(r.pt.x, r.pt.y, 0.1)
 for _, r in trees.iterrows(): reserve(r.pt.x, r.pt.y, 0.1)
 
-# named grove labels
-NAMED = g[(g.Acres >= 800) | g.Name.isin(['General Grant', 'Big Stump', 'Muir', 'Kennedy', 'Redhill', 'Peyrone', 'Alder Creek', 'Middle Tule', 'Eden Creek', 'Castle Creek', 'South Fork', 'Converse Basin'])]
-for _, r in NAMED.iterrows():
-    cands = []
-    for R in (BR + 0.07, BR + 0.22, BR + 0.42, BR + 0.65):
-        cands += [(R, 0, 'left', 'center'), (-R, 0, 'right', 'center'), (0, R, 'center', 'bottom'), (0, -R, 'center', 'top'),
-                  (R, .05, 'left', 'bottom'), (-R, .05, 'right', 'bottom'), (R, -.05, 'left', 'top'), (-R, -.05, 'right', 'top')]
-    put(r.bx, r.by, r.Name, CORMI('SemiBold', 11.5), color=RUST_D, halo_w=2.8, cands=cands, force=True)
-for _, r in trees.iterrows():
-    put(r.pt.x, r.pt.y, r.Name, CORMI('SemiBold', 10.5), color=RUST_D, halo_w=2.6,
-        cands=[(0.1, 0, 'left', 'center'), (-0.1, 0, 'right', 'center'), (0, 0.11, 'center', 'bottom'), (0, -0.11, 'center', 'top')], force=True)
-
 # ---- peaks
 PEAKS = [('Mount Whitney', 14505), ('Mount Langley', 14032), ('Mount Tyndall', 14019), ('Mount Williamson', 14379), ('Mount Brewer', 13570),
          ('Mount Kaweah', 13807), ('Alta Peak', 11204), ('Moro Rock', 6725), ('Mount Silliman', 11188), ('Triple Divide Peak', 12634),
          ('Homers Nose', None), ('Buck Rock', None), ('Spanish Mountain', None), ('Mount Eisen', None), ('Mount Stewart', None), ('Table Mountain', None),
          ('Mount Hutchings', None), ('Jordan Peak', None), ('Sirretta Peak', None), ('Kern Peak', None), ('The Needles', None), ('Tehipite Dome', None),
-         ('Dome Rock', None), ('Mount Harrington', None)]
+         ('Dome Rock', None), ('Mount Harrington', None),
+         ('Sawtooth Peak', None), ('Lippincott Mountain', None), ('Eagle Scout Peak', None), ('Black Kaweah', None), ('Charlotte Dome', None), ('Kettle Dome', None),
+         ('Ball Dome', None), ('Castle Rocks', None), ('Sheep Mountain', None), ('Sherman Peak', None), ('Tharps Rock', None), ('Mount Maddox', None),
+         ('Cahoon Rock', None), ('Mount Stanford', None), ('Midway Mountain', None), ('Mount Florence', None), ('Lookout Mountain', None), ('Maggie Mountain', None),
+         ('Mount Genevra', None), ('Mount Gould', None), ('Mount Pinchot', None), ('Sentinel Dome', None), ('Miners Nose', None), ('Hogback Peak', None)]
+MAJOR = {'Mount Whitney', 'Mount Langley', 'Mount Tyndall', 'Mount Williamson', 'Mount Brewer', 'Mount Kaweah', 'Alta Peak', 'Moro Rock', 'Mount Silliman',
+         'Triple Divide Peak', 'Homers Nose', 'Buck Rock', 'Tehipite Dome', 'Spanish Mountain', 'Dome Rock', 'Jordan Peak', 'Table Mountain'}
 sm = gn[gn.feature_class == 'Summit']
 def lookup(nm):
     c = sm[sm.feature_name == nm]
@@ -347,19 +351,119 @@ def lookup(nm):
         if nm == 'Table Mountain': c = c[c.county_name == 'Tulare'][c.lat > 36.5]
         if nm == 'Dome Rock': c = c[c.lat > 36.0][c.lat < 36.1]
     return None if not len(c) else c.iloc[0].geometry
-for key, ft in PEAKS:
+def place_peaks(want_major):
+  for key, ft in PEAKS:
+    if (key in MAJOR) != want_major: continue
     pt = lookup(key)
     if pt is None or not inframe(pt.x, pt.y, 700): continue
-    ax.plot(pt.x, pt.y, marker='^', ms=6.2, mfc='#4A3A26', mec=HALO, mew=0.8, zorder=10)
     reserve(pt.x, pt.y, 0.09)
     lft = [(-0.1, 0, 'right', 'center'), (0.1, 0.0, 'left', 'center')] if key in ('Moro Rock', 'Mount Langley', 'Mount Whitney') else [(0.1, 0.0, 'left', 'center'), (-0.1, 0, 'right', 'center')]
-    t = put(pt.x, pt.y, key, CORM('SemiBold', 11), color='#3A2D1B', cands=lft + [(0.0, 0.12, 'center', 'bottom'), (0.0, -0.12, 'center', 'top'),
-            (0.1, 0.1, 'left', 'bottom'), (-0.1, 0.1, 'right', 'bottom')], force=True)
-    if t is not None and ft is not None:
+    major = key in MAJOR
+    t = put(pt.x, pt.y, key, CORM('SemiBold', 11 if major else 9.5), color='#3A2D1B', cands=lft + [(0.0, 0.12, 'center', 'bottom'), (0.0, -0.12, 'center', 'top'),
+            (0.1, 0.1, 'left', 'bottom'), (-0.1, 0.1, 'right', 'bottom'), (0.1, -0.1, 'left', 'top'), (-0.1, -0.1, 'right', 'top')], force=False)
+    if t is None: continue                                   # no clear space: skip the peak rather than overprint
+    ax.plot(pt.x, pt.y, marker='^', ms=6.2 if major else 5.2, mfc='#4A3A26', mec=HALO, mew=0.8, zorder=10)
+    if ft is not None:
         bx = t.get_window_extent(REN); cx = ax.transData.inverted().transform(((bx.x0 + bx.x1) / 2, bx.y0))
         t2 = ax.text(cx[0], cx[1] - inch2d(0.015), f'{ft:,} ft', fontproperties=CORMI('Medium', 9), color='#5A4A33', ha='center', va='top', zorder=12,
                      path_effects=halo(2.2), clip_on=False)
-        placed.append(bb_of(t2))
+        if hit(bb_of(t2)): t2.remove()
+        else: placed.append(bb_of(t2))
+
+
+place_peaks(True)
+
+# ---- grove name labels: every grove is named; labels sit beside the badge, or on a thin leader when the neighbourhood is crowded
+from shapely.geometry import LineString as _LS, box as _box
+from shapely.strtree import STRtree
+G_TREE = STRtree(list(g.geometry) + list(trees.geometry)); G_ALL = list(g.geometry) + list(trees.geometry)
+leaders = []                                  # display-space LineStrings of leaders already drawn
+rM_px = rM * 0 + BR * DPI                     # badge radius in pixels
+BADGE_PX = [Point(*ax.transData.transform((x_, y_))) for x_, y_ in zip(g.bx, g.by)] + [Point(*ax.transData.transform((p_.x, p_.y))) for p_ in trees.pt]
+def _hit_boxes_line(ls):
+    for q in placed:
+        if (q[2] - q[0] < 26 and q[3] - q[1] < 26): continue          # small reserve boxes / leader ticks: handled by the badge test below
+        if ls.intersects(_box(*q)): return True
+    for bp in BADGE_PX:
+        if ls.distance(bp) < 0.1 * DPI: return True
+    return False
+def text_size_px(s, size):
+    f = CORMI('SemiBold', size); ext = TextPath((0, 0), s, prop=f).get_extents()
+    return ext.width / 72.0 * DPI + 4, size * 1.18 / 72.0 * DPI
+GAPS = [0.05, 0.10, 0.17, 0.26, 0.38, 0.52, 0.70, 0.95, 1.25, 1.6, 2.0]
+ANGS = np.radians(np.arange(0, 360, 22.5)); ANGS_F = np.radians(np.arange(0, 360, 11.25))
+DBGC = {}
+def try_label(r, size, max_gap):
+    rp = r.rad
+    dbg = False
+    C = np.array(ax.transData.transform((r.bx, r.by)))
+    w, h = text_size_px(r.Name, size); best = None
+    for gap in GAPS:
+        if gap > max_gap: break
+        for ang in (ANGS_F if max_gap > 1.3 else ANGS):
+            d = np.array([np.cos(ang), np.sin(ang)])
+            ctr = C + d * (rp + gap * DPI) + np.array([d[0] * w / 2, d[1] * h / 2])
+            bx_ = (ctr[0] - w / 2, ctr[1] - h / 2, ctr[0] + w / 2, ctr[1] + h / 2)
+            if dbg:
+                for nm_, v_ in (('map', not in_map(bx_)), ('hit', hit(bx_)), ('grove', on_grove(bx_))): DBGC[nm_] = DBGC.get(nm_, 0) + int(v_)
+            if not in_map(bx_) or hit(bx_) or on_grove(bx_): continue
+            ls = None
+            if gap > 0.07:
+                # leader: badge edge -> nearest point on the label box
+                nx_ = min(max(C[0], bx_[0]), bx_[2]); ny_ = min(max(C[1], bx_[1]), bx_[3])
+                v = np.array([nx_, ny_]) - C; L = np.hypot(*v)
+                if L < rp * 1.25: DBGC['short'] = DBGC.get('short', 0) + 1; continue
+                u = v / L
+                p0 = C + u * (max(rp * 1.2, 0.105 * DPI) + 1.5); p1 = np.array([nx_, ny_]) - u * 1.5
+                ls = _LS([tuple(p0), tuple(p1)])
+                if any(ls.intersects(q) for q in leaders): DBGC['lead'] = DBGC.get('lead', 0) + (1 if dbg else 0); continue
+                if _hit_boxes_line(ls): DBGC['lbox'] = DBGC.get('lbox', 0) + (1 if dbg else 0); continue
+                inv = ax.transData.inverted(); a0 = inv.transform(p0); a1 = inv.transform(p1)
+                ldata = _LS([tuple(a0), tuple(a1)])
+                bad = False
+                for k in G_TREE.query(ldata):
+                    if G_ALL[k].intersects(ldata) and k != r.gi: bad = True; break
+                if bad: DBGC['lgrove'] = DBGC.get('lgrove', 0) + (1 if dbg else 0); continue
+            k = gap * 2.0 + 0.04 * abs(np.degrees(ang) - 25 if ang < np.pi else np.degrees(ang) - 335) / 90 + (0.0 if ls is None else 0.12)
+            if best is None or k < best[0]: best = (k, ctr, bx_, ls, p0 if ls is not None else None, p1 if ls is not None else None)
+    return best
+items = pd.concat([g[['Name', 'Acres', 'geometry', 'bx', 'by']].assign(rad=BR * DPI),
+                   trees[['Name', 'Acres', 'geometry']].assign(bx=[p_.x for p_ in trees.pt], by=[p_.y for p_ in trees.pt], rad=0.075 * DPI)], ignore_index=True)
+items['dens'] = [sum(1 for j, q in items.iterrows() if j != i and np.hypot(q.bx - r.bx, q.by - r.by) < 1.1 * INCH_M) for i, r in items.iterrows()]
+items['big'] = items.Acres >= 800
+items['gi'] = np.arange(len(items)); items['tree'] = items.gi >= len(g)
+unlabelled = []
+for _, r in items.sort_values(['tree', 'big', 'dens', 'Acres'], ascending=[False, False, False, False]).iterrows():
+    base = 12.5 if r.big else 10.5
+    sizes = [base, base - 1, base - 2, base - 3, 7.6] if base < 12 else [base, 11.5, 10.5, 9.5]
+    done = None
+    for sz in sizes:
+        res = try_label(r, sz, 0.17 if sz > sizes[-1] and sz > base - 1.5 else 0.38)
+        if res: done = (sz, res); break
+    if not done:
+        res = try_label(r, sizes[-1], 1.25)
+        if res: done = (sizes[-1], res)
+        else:
+            for sz2 in (7.2, 6.8):
+                res = try_label(r, sz2, 2.0)
+                if res: done = (sz2, res); break
+    if not done:
+        unlabelled.append(r.Name)
+        if r.Name in ('Giant Forest', 'Atwell'): print('DBG', r.Name, r.bx, r.by, r.rad, in_map((0,0,1,1)))
+        continue
+    sz, (k, ctr, bx_, ls, p0, p1) = done
+    ctr_d = ax.transData.inverted().transform(ctr)
+    t = ax.text(ctr_d[0], ctr_d[1], r.Name, fontproperties=CORMI('SemiBold', sz), color=RUST_D, ha='center', va='center', zorder=12, path_effects=halo(2.4), clip_on=False)
+    placed.append(bb_of(t, 1.0))
+    if ls is not None:
+        a0 = ax.transData.inverted().transform(p0); a1 = ax.transData.inverted().transform(p1)
+        ax.plot([a0[0], a1[0]], [a0[1], a1[1]], color=RUST_D, lw=0.55, alpha=0.9, zorder=11, solid_capstyle='round')
+        leaders.append(ls)
+        for tt in np.linspace(0, 1, 6)[1:-1]:
+            px_ = p0 + (p1 - p0) * tt; placed.append((px_[0] - 2, px_[1] - 2, px_[0] + 2, px_[1] + 2))
+print('unlabelled groves:', unlabelled, DBGC)
+
+place_peaks(False)
 
 # ---- communities
 CITY = ['Porterville', 'Exeter', 'Woodlake', 'Lindsay', 'Orange Cove', 'Dinuba']
@@ -381,12 +485,29 @@ def town(nm, big=False):
         put(p.x, p.y, spaced(nm.upper(), ' '), CINZ('SemiBold', 9), color='#2C2418',
             cands=[(0.1, 0, 'left', 'center'), (-0.1, 0, 'right', 'center'), (0, 0.11, 'center', 'bottom'), (0, -0.11, 'center', 'top')], force=True)
     else:
-        ax.plot(p.x, p.y, marker='o', ms=3.6, mfc='#F0E6CF', mec='#3A2D1B', mew=0.9, zorder=10); reserve(p.x, p.y, 0.06)
-        put(p.x, p.y, nm, CORM('Medium', 10.5), color='#2C2418',
+        reserve(p.x, p.y, 0.06)
+        t_ = put(p.x, p.y, nm, CORM('Medium', 10.5), color='#2C2418',
             cands=[(0.07, 0, 'left', 'center'), (-0.07, 0, 'right', 'center'), (0, 0.09, 'center', 'bottom'), (0, -0.09, 'center', 'top'),
                    (0.07, 0.07, 'left', 'bottom'), (-0.07, 0.07, 'right', 'bottom'), (0.07, -0.07, 'left', 'top'), (-0.07, -0.07, 'right', 'top')])
+        if t_ is not None: ax.plot(p.x, p.y, marker='o', ms=3.6, mfc='#F0E6CF', mec='#3A2D1B', mew=0.9, zorder=10)
 for nm in CITY: town(nm, True)
 for nm in TOWN: town(nm)
+
+# ---- road names (small, set along the road)
+def road_label(name, size=8.6):
+    sub = roads[roads.name == name]
+    if not len(sub): return
+    f = CORM('SemiBold', size)
+    w = (TextPath((0, 0), name, prop=f).get_extents().width + 0.4 * (len(name) - 1)) * INCH_M / 72.0
+    seg = best_path(list(sub.geometry), w * 1.1, maxang=70)
+    if seg is None: return
+    out = text_on_path(seg, name, f, '#3F3226', off_in=0.0, halo_w=2.2, track=0.4, z=11.5)
+    if out:
+        for t in out: placed.append(bb_of(t, 0))
+for rn in ['CA 198', 'CA 180', 'CA 190', 'CA 245', 'CA 65', 'CA 63', 'CA 168', 'CA 155', 'Generals Highway', 'Mineral King Road', 'Kings Canyon Road']:
+    road_label(rn, 9.2 if rn.startswith('CA') else 8.8)
+fsl = roads[roads.cls == 'forest']; fsl = fsl[fsl.name.str.contains(r'\b(?:Road|Rd|Hwy|Highway|Lodge)\b', regex=True)]
+for rn in fsl.assign(L=fsl.geometry.length).sort_values('L', ascending=False).name.head(6): road_label(rn, 8.0)
 
 # ---- regional labels
 def area_try(cands, lines, font, color, rot=0, nsp=1, alpha=1.0, halo_w=2.4, must=False, sp=' '):
@@ -550,7 +671,7 @@ for _, r in trees.iterrows():
     otext(RR - 0.85, y, f'{r.Acres:.2f}', CORM('SemiBold', 10), color=INK, ha='right')
     otext(RR, y, f'{r.emean_ft:,.0f} ft', CORM('Medium', 10), color=INK2, ha='right')
     y -= ROWH
-SL = 1.8
+SL = 1.87
 y -= 0.14
 # blurb
 blurb = ('Single giant sequoias standing apart from any grove, listed separately in the 2023 inventory. '
@@ -564,7 +685,6 @@ for ln_ in lines_:
 y = y - bh - 0.3 - SL * 1.0
 # habitat key
 otext(RX, y, 'HABITAT', CINZ('Bold', 12), color=INK)
-otext(RX + 1.15, y + 0.01, 'USFS CALVEG broad assemblages', CORMI('Medium', 10.5), color=INK2)
 ov.plot([RX, RR], [y - 0.1, y - 0.1], color=INK, lw=0.8)
 y -= 0.38
 gl = json.load(open(D + 'proc/veg_groups.json'))
@@ -587,6 +707,7 @@ KEY = [(lambda x, yv: ov.add_patch(Rectangle((x - 0.14, yv - 0.045), 0.28, 0.09,
        (lambda x, yv: ov.plot([x - 0.16, x + 0.16], [yv, yv], color='#243A22', lw=1.5, ls=(0, (5, 1.6, 1, 1.6))), 'National park'),
        (lambda x, yv: ov.plot([x - 0.16, x + 0.16], [yv, yv], color='#6E4420', lw=1.2, ls=(0, (3, 2))), 'National monument'),
        (lambda x, yv: ov.plot([x - 0.16, x + 0.16], [yv, yv], color='#38482F', lw=1.0, ls=(0, (1, 2))), 'Wilderness'),
+       (lambda x, yv: ov.plot([x - 0.16, x + 0.16], [yv, yv], color=ROAD_COL, lw=1.3), 'Highway / road'),
        (lambda x, yv: ov.plot([x], [yv], marker='^', ms=6.5, mfc='#4A3A26', mec=HALO, mew=0.8), 'Peak'),
        (lambda x, yv: ov.plot([x], [yv], marker='o', ms=4, mfc='#F0E6CF', mec='#3A2D1B', mew=0.9), 'Community')]
 for k, (sym, txt) in enumerate(KEY):
@@ -598,9 +719,10 @@ print('right column bottom y =', round(y - 5 * 0.27, 2), '  map bottom y =', rou
 FY = 2.45
 ov.plot([MX, RR], [FY + 0.26, FY + 0.26], color=INK, lw=0.7)
 src = [('Groves & stoic trees', 'OGS Groves 2023 (92 groves + 4 stoic trees range-wide), compiled by the USDA Forest Service Pacific Southwest Region Mapping & Remote Sensing Team, Sequoia & Kings Canyon NPs, BLM, Save the Redwoods League and UC; hosted by GreenInfo Network. Groves north of Nelder are off this map.'),
-       ('Habitat', 'USDA Forest Service Region 5 Existing Vegetation (CALVEG), South Sierra and Central Valley zones; regional dominance types grouped here into broad assemblages. Rock shown is CALVEG “Barren”.'),
+       ('Habitat', 'USDA Forest Service Region 5 Existing Vegetation (CALVEG), South Sierra and Central Valley zones; regional dominance types grouped by dominant vegetation. Rock shown is CALVEG “Barren”.'),
        ('Terrain', 'USGS/NASA SRTM 1-arc-second elevation (AWS Terrain Tiles); multidirectional hillshade; elevations are surface heights, ±20 m.'),
        ('Hydrography & names', 'USGS National Hydrography Dataset (HU4 1803) and Watershed Boundary Dataset (HUC-8 watersheds); USGS Geographic Names Information System.'),
+       ('Roads', 'Caltrans State Highway Network; NPS Sequoia & Kings Canyon road centerlines; USFS Enterprise Data Warehouse National Forest System roads (paved arterial and collector roads).'),
        ('Public lands', 'National Park Service land-resources boundary data; USDA Forest Service Enterprise Data Warehouse (wilderness, Giant Sequoia National Monument).')]
 for k, (a, b) in enumerate(src):
     otext(MX, FY - k * 0.2, a + ':', CORM('Bold', 9.5), color=INK)

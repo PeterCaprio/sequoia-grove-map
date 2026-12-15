@@ -1,6 +1,7 @@
 __pycache__/
 *.pyc
 data/proc
+data/roads/
 data/dem/
 data/nhd/
 data/gnis/

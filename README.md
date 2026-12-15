@@ -11,6 +11,7 @@ Python 3 with numpy, scipy, geopandas, rasterio, pyogrio, shapely, matplotlib, p
 ```bash
 python3 scripts/01_prep.py     # frame, DEM, grove stats, names, hydrography -> data/proc/
 python3 scripts/03_veg.py      # CALVEG -> broad habitat raster -> data/proc/veg.npy
+python3 scripts/05_roads.py data/roads/   # roads -> data/roads.gpkg (raw downloads in data/roads/)
 python3 scripts/04_map.py 200 output/map.png
 ```
 
@@ -18,7 +19,7 @@ python3 scripts/04_map.py 200 output/map.png
 
 ## Data
 
-Large downloads are not committed. Put them under `data/` as the scripts expect. Small inputs are included: `data/groves.geojson`, `data/ctx/` and `data/veg/dom.json`.
+Large downloads are not committed. Put them under `data/` as the scripts expect. Small inputs are included: `data/roads.gpkg`, `data/groves.geojson`, `data/ctx/` and `data/veg/dom.json`.
 
 | Layer | Source |
 |---|---|
@@ -27,6 +28,7 @@ Large downloads are not committed. Put them under `data/` as the scripts expect.
 | Elevation | SRTM 1-arc-second via AWS Terrain Tiles (about ±20 m) |
 | Hydrography | USGS NHD HU4 1803 and WBD (HUC-8) |
 | Place names | USGS GNIS |
+| Roads | Caltrans State Highway Network (SHN Odometer); NPS Sequoia & Kings Canyon road centerlines; USFS EDW National Forest System roads (paved arterial/collector). Processed copy: `data/roads.gpkg` |
 | Public lands | NPS boundaries; USFS EDW (wilderness, Giant Sequoia National Monument) |
 
 CALVEG dominance types are grouped into 15 broad assemblages in `scripts/03_veg.py`. "Barren" is shown as rock.
