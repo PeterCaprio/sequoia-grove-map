@@ -638,12 +638,13 @@ otext(lx0 + lw_ / 2 - 0.05, ly0 - 0.2, 'CALIFORNIA', CINZ('Medium', 9), color=IN
 ROWH = 0.178
 y = MTOP - 0.02
 otext(RX, y - 0.12, 'GROVES', CINZ('Bold', 24), color=INK)
-for ln_, dy in zip(wrap('Numbered north to south within each river watershed. Bars show acreage; elevation is mean surface height (SRTM 1″).', lambda s_: CORMI('Medium', s_), 11.5, RW), (0.0, 0.2, 0.4)):
+for ln_, dy in zip(wrap('Numbered north to south within each river watershed. Bars show acreage; % of area is each grove’s share of all mapped grove area; elevation is mean surface height (SRTM 1″).', lambda s_: CORMI('Medium', s_), 11.5, RW), (0.0, 0.2, 0.4)):
     otext(RX, y - 0.42 - dy, ln_, CORMI('Medium', 11.5), color=INK2)
 y -= 1.05
 ov.plot([RX, RR], [y, y], color=INK, lw=1.0)
 BAR0, BARW = 2.0, 1.3; ACX = RX + BAR0 + BARW + 0.45
-otext(ACX, y - 0.17, 'ACRES', CINZ('Medium', 7.5), color=INK2, ha='right'); otext(RR, y - 0.17, 'MEAN ELEV.', CINZ('Medium', 7.5), color=INK2, ha='right')
+PCX = ACX + 0.92
+otext(ACX, y - 0.17, 'ACRES', CINZ('Medium', 7.5), color=INK2, ha='right'); otext(PCX, y - 0.17, '% OF AREA', CINZ('Medium', 7.5), color=INK2, ha='right'); otext(RR, y - 0.17, 'MEAN ELEV.', CINZ('Medium', 7.5), color=INK2, ha='right')
 y -= 0.38
 for b in ORDER:
     sub = g[g.basin == b]
@@ -657,6 +658,8 @@ for b in ORDER:
         otext(RX + 0.26, y, r.Name, CORM('SemiBold', 10), color=INK)
         ov.add_patch(Rectangle((RX + BAR0, y - 0.005), max(BARW * r.Acres / g.Acres.max(), 0.015), 0.085, fc=RUST, ec='none', alpha=0.92))
         otext(ACX, y, f'{r.Acres:,.0f}' if r.Acres >= 1 else f'{r.Acres:.1f}', CORM('SemiBold', 10), color=INK, ha='right')
+        pct_ = 100 * r.Acres / TOTAL_AC
+        otext(PCX, y, '<0.1' if pct_ < 0.05 else f'{pct_:.1f}', CORM('SemiBold', 10), color=INK, ha='right')
         otext(RR, y, f'{r.emean_ft:,.0f} ft', CORM('Medium', 10), color=INK2, ha='right')
         y -= ROWH
     y -= 0.07
