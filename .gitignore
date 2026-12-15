@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+data/proc/
+data/dem/
+data/nhd/
+data/gnis/
+data/veg/*.zip
+data/veg/x/
+data/veg/cvx/
+output/*.png
+.env

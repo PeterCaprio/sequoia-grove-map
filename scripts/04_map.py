@@ -1,0 +1,614 @@
+#!/usr/bin/env python3
+"""Giant Sequoia Groves of the Southern Sierra Nevada -- western-slope wall-art map (v2).
+Usage:  python3 04_map.py [dpi] [outfile]
+"""
+import sys, json, glob, warnings, os, textwrap
+warnings.filterwarnings('ignore')
+import numpy as np, pandas as pd, geopandas as gpd
+import matplotlib
+matplotlib.use('Agg')
+import matplotlib.pyplot as plt
+from matplotlib import patheffects as pe
+from matplotlib.font_manager import FontProperties
+from matplotlib.patches import Rectangle, Circle, Polygon as MPoly
+from matplotlib.textpath import TextPath
+from shapely.geometry import box, Point, LineString
+from shapely.ops import linemerge, unary_union
+from scipy.ndimage import gaussian_filter, gaussian_filter1d
+sys.path.insert(0, os.path.dirname(__file__))
+import terrain
+
+ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..') + '/'
+D = ROOT + 'data/'
+DPI = int(sys.argv[1]) if len(sys.argv) > 1 else 60
+OUT = sys.argv[2] if len(sys.argv) > 2 else ROOT + f'output/preview_{DPI}.png'
+CRS = 'EPSG:32611'
+M2FT = 3.28084
+
+PAPER = '#F3ECD9'; INK = '#2E2A22'; INK2 = '#5A5242'; RUST = '#8E3B1E'; RUST_D = '#5E2410'
+WATER_D = '#4F7C8F'; WATER_T = '#3F6E82'; HALO = '#F7F2E4'
+
+FD = ROOT + 'fonts/static/'
+def FP(name, size): return FontProperties(fname=FD + name + '.ttf', size=size)
+CORM = lambda w, s: FP('Cormorant-' + w, s)
+CORMI = lambda w, s: FP('Cormorant-Italic-' + w, s)
+CINZ = lambda w, s: FP('Cinzel-' + w, s)
+PLAY = lambda s: FP('Playfair-Bold', s)
+def spaced(t, sp=' '): return sp.join(list(t))
+def halo(w=2.2, c=HALO, a=0.9): return [pe.withStroke(linewidth=w, foreground=c, alpha=a)]
+
+# ------------------------------------------------------------------ frame
+fr = json.load(open(D + 'proc/frame.json'))
+X0, X1, Y0, Y1 = fr['x0'], fr['x1'], fr['y0'], fr['y1']
+W_M, H_M = X1 - X0, Y1 - Y0
+dem = np.load(D + 'proc/dem.npy'); veg = np.load(D + 'proc/veg.npy'); RES = 30.0
+FRAME = box(X0, Y0, X1, Y1)
+from pyproj import Transformer
+T_FWD = Transformer.from_crs(4326, CRS, always_xy=True)
+def ll2xy(lon, lat): return T_FWD.transform(lon, lat)
+def inframe(x, y, m=1200): return X0 + m < x < X1 - m and Y0 + m < y < Y1 - m
+
+PW, PH = 24.0, 36.0
+MH = 28.2; MW = MH * W_M / H_M
+MX = 1.25; MTOP = 31.4; MY = MTOP - MH
+INCH_M = W_M / MW
+RX = MX + MW + 0.62; RR = PW - 0.95          # right column x-range
+RW = RR - RX
+
+# ------------------------------------------------------------------ groves
+g = gpd.read_file(D + 'proc/groves.gpkg')
+hu8 = gpd.read_file(D + 'proc/hu8.gpkg')
+j = gpd.sjoin(g.assign(geometry=g.geometry.representative_point()), hu8[['name', 'geometry']], how='left')
+g['hu8'] = j['name'].values
+BASIN = {'Upper King': 'Kings River', 'Upper Kaweah': 'Kaweah River', 'Upper Tule': 'Tule River',
+         'Upper Kern': 'Kern River & Deer Creek', 'Upper Deer-Upper White': 'Kern River & Deer Creek'}
+g['basin'] = g.hu8.map(BASIN)
+ORDER = ['Kings River', 'Kaweah River', 'Tule River', 'Kern River & Deer Creek']
+g['Name'] = g.Grove_Name.str.strip()
+g['is_tree'] = g.Name.str.contains(r'\bTree$', regex=True)
+g['pt'] = g.geometry.representative_point()
+g['cy'] = g.pt.apply(lambda p: p.y)
+g['bo'] = g.basin.map({b: i for i, b in enumerate(ORDER)})
+trees = g[g.is_tree].sort_values('cy', ascending=False).reset_index(drop=True)
+g = g[~g.is_tree].sort_values(['bo', 'cy'], ascending=[True, False]).reset_index(drop=True)
+g['num'] = np.arange(1, len(g) + 1)
+g['emean_ft'] = g.emean * M2FT; trees['emean_ft'] = trees.emean * M2FT
+NGR, NTR = len(g), len(trees)
+TOTAL_AC = g.Acres.sum()
+print(NGR, 'groves', NTR, 'trees', round(TOTAL_AC, 1), 'acres')
+
+# ------------------------------------------------------------------ terrain (habitat-shaded)
+rgb, hs = terrain.render_veg(dem, veg, RES)
+print('terrain rendered')
+
+flow = gpd.read_file(D + 'proc/flow.gpkg'); water = gpd.read_file(D + 'proc/water.gpkg'); gn = gpd.read_file(D + 'proc/gnis.gpkg')
+nps = gpd.read_file(D + 'ctx/nps.geojson').to_crs(CRS); mon = gpd.read_file(D + 'ctx/onda.geojson').to_crs(CRS)
+wild = gpd.read_file(D + 'ctx/wild.geojson').to_crs(CRS); ca = gpd.read_file(D + 'ctx/ca.geojson').to_crs(4326)
+
+# ------------------------------------------------------------------ figure
+fig = plt.figure(figsize=(PW, PH), dpi=DPI, facecolor=PAPER)
+rng = np.random.default_rng(3)
+gr = gaussian_filter(rng.normal(0, 1, (int(PH * 40), int(PW * 40))), 1.2)
+axg = fig.add_axes([0, 0, 1, 1]); axg.axis('off')
+axg.imshow(gr, cmap='gray', extent=(0, 1, 0, 1), aspect='auto', alpha=0.045, vmin=-1.5, vmax=1.5, zorder=0)
+ov = fig.add_axes([0, 0, 1, 1], facecolor='none'); ov.set_xlim(0, PW); ov.set_ylim(0, PH); ov.axis('off'); ov.set_zorder(20)
+ax = fig.add_axes([MX / PW, MY / PH, MW / PW, MH / PH]); ax.set_xlim(X0, X1); ax.set_ylim(Y0, Y1); ax.set_zorder(5)
+ax.set_xticks([]); ax.set_yticks([])
+for s_ in ax.spines.values(): s_.set_visible(False)
+ax.imshow(rgb, extent=(X0, X1, Y0, Y1), origin='upper', interpolation='lanczos', zorder=0)
+
+zc = gaussian_filter(np.nan_to_num(dem, nan=60), 2.0)[::4, ::4]
+xs = X0 + (np.arange(zc.shape[1]) * 4 + 2) * RES; ys = Y1 - (np.arange(zc.shape[0]) * 4 + 2) * RES
+ax.contour(xs, ys, zc, levels=np.arange(250, 4500, 250), colors='#3E3020', linewidths=0.2, alpha=0.13, zorder=1)
+ax.contour(xs, ys, zc, levels=np.arange(500, 4500, 1000), colors='#3E3020', linewidths=0.42, alpha=0.24, zorder=1)
+
+def draw_poly_edges(gdf, color, lw, ls, z=2, alpha=0.9):
+    for geom in gdf.geometry:
+        for p in (geom.geoms if geom.geom_type.startswith('Multi') else [geom]):
+            xy = np.array(p.exterior.coords)
+            ax.plot(xy[:, 0], xy[:, 1], color=color, lw=lw, ls=ls, alpha=alpha, zorder=z, solid_joinstyle='round')
+draw_poly_edges(nps, '#243A22', 1.7, (0, (6, 2.2, 1.2, 2.2)), z=2.5)
+draw_poly_edges(mon, '#6E4420', 1.35, (0, (3.2, 2.0)), z=2.4)
+wild_s = wild[wild.wildernessname.isin(['John Muir Wilderness', 'Golden Trout Wilderness', 'Dinkey Lakes Wilderness', 'Jennie Lakes Wilderness',
+                                        'Monarch Wilderness', 'South Sierra Wilderness', 'Domeland Wilderness', 'Kaiser Wilderness'])]
+draw_poly_edges(wild_s, '#38482F', 0.9, (0, (1.0, 2.2)), z=2.3, alpha=0.95)
+
+# --- water
+fl = flow[(flow.ftype.isin([460, 558]))].copy(); fl['nm'] = fl.gnis_name.fillna('')
+T1 = ['Kings River', 'Kaweah River', 'Tule River', 'Kern River']
+T2 = ['North Fork Kings River', 'Middle Fork Kings River', 'South Fork Kings River', 'Marble Fork Kaweah River', 'Middle Fork Kaweah River',
+      'East Fork Kaweah River', 'North Fork Kaweah River', 'South Fork Kaweah River', 'South Fork Tule River', 'North Fork Tule River',
+      'North Fork Middle Fork Tule River', 'Dinkey Creek', 'Little Kern River', 'South Fork Kern River', 'Kern-Kaweah River', 'Deer Creek',
+      'White River', 'Bubbs Creek', 'Roaring River', 'Mill Creek', 'South Branch Tule River', 'North Branch Tule River',
+      'South Fork Middle Fork Tule River', 'Rancheria Creek', 'Big Creek']
+fl['tier'] = np.where(fl.nm.isin(T1), 1, np.where(fl.nm.isin(T2), 2, 3))
+fl = fl[(fl.tier < 3) | (((fl.fcode == 46006) | (fl.nm != '')) & (fl.lengthkm > 0.8))]
+fl = fl[~fl.nm.str.contains('Ditch|Canal|Slough|Wasteway|Drain|Lateral|Flume|Aqueduct', regex=True)]
+for t, lw, a in [(3, 0.28, 0.62), (2, 0.8, 0.95), (1, 1.3, 1.0)]:
+    for geom in fl[fl.tier == t].geometry:
+        for ln in (geom.geoms if geom.geom_type.startswith('Multi') else [geom]):
+            xy = np.array(ln.coords)
+            ax.plot(xy[:, 0], xy[:, 1], color='#46778B' if t == 1 else WATER_D, lw=lw, alpha=a, zorder=3, solid_capstyle='round')
+wb = water[(water.areasqkm > 0.04) & (water.ftype.isin([390, 436]))]
+for geom in wb.geometry:
+    for p in (geom.geoms if geom.geom_type.startswith('Multi') else [geom]):
+        ax.add_patch(MPoly(np.array(p.exterior.coords)[:, :2], closed=True, fc='#8FB4C1', ec='#4F7C8F', lw=0.5, zorder=3.2))
+
+# ------------------------------------------------------------------ groves & trees on map
+def draw_grove(r):
+    geoms = r.geometry.geoms if r.geometry.geom_type.startswith('Multi') else [r.geometry]
+    for p in geoms:
+        poly = np.array(p.exterior.coords)
+        ax.add_patch(MPoly(poly, closed=True, fc=RUST, ec=HALO, lw=1.7, zorder=6, joinstyle='round'))
+        ax.add_patch(MPoly(poly, closed=True, fc=RUST, ec=RUST_D, lw=0.35, zorder=6.1, joinstyle='round'))
+for _, r in g.iterrows(): draw_grove(r)
+for _, r in g.iterrows():
+    if r.Acres < 12:
+        ax.add_patch(Circle((r.pt.x, r.pt.y), 300, fc='none', ec=RUST, lw=0.9, zorder=5.9, alpha=0.9))
+for _, r in trees.iterrows():
+    ax.plot(r.pt.x, r.pt.y, marker='D', ms=7.2, mfc=RUST, mec=HALO, mew=1.2, zorder=9)
+    ax.plot(r.pt.x, r.pt.y, marker='D', ms=7.2, mfc='none', mec=RUST_D, mew=0.5, zorder=9.1)
+
+# ------------------------------------------------------------------ label helpers
+fig.canvas.draw()
+REN = fig.canvas.get_renderer()
+placed = []
+def bb_of(t, pad=1.5):
+    b = t.get_window_extent(REN); return (b.x0 - pad, b.y0 - pad, b.x1 + pad, b.y1 + pad)
+def hit(b):
+    for q in placed:
+        if not (b[2] < q[0] or b[0] > q[2] or b[3] < q[1] or b[1] > q[3]): return True
+    return False
+def in_map(b):
+    p0 = ax.transData.transform((X0, Y0)); p1 = ax.transData.transform((X1, Y1)); m = 6
+    return b[0] > p0[0] + m and b[2] < p1[0] - m and b[1] > p0[1] + m and b[3] < p1[1] - m
+def inch2d(di): return di * INCH_M
+from shapely.prepared import prep as _prep
+GROVE_PREP = _prep(unary_union([gg.buffer(180) for gg in (list(g.geometry) + list(trees.geometry))]))
+def on_grove(b):
+    inv = ax.transData.inverted(); (xa, ya), (xb, yb) = inv.transform((b[0], b[1])), inv.transform((b[2], b[3]))
+    return GROVE_PREP.intersects(box(min(xa, xb), min(ya, yb), max(xa, xb), max(ya, yb)))
+DEFC = [(0.09, 0.0, 'left', 'center'), (-0.09, 0.0, 'right', 'center'), (0.0, 0.1, 'center', 'bottom'), (0.0, -0.1, 'center', 'top'),
+        (0.09, 0.09, 'left', 'bottom'), (-0.09, 0.09, 'right', 'bottom'), (0.09, -0.09, 'left', 'top'), (-0.09, -0.09, 'right', 'top'),
+        (0.2, 0.0, 'left', 'center'), (-0.2, 0.0, 'right', 'center'), (0.0, 0.2, 'center', 'bottom'), (0.0, -0.2, 'center', 'top')]
+def put(x, y, s, font, color=INK, cands=None, halo_w=2.4, z=12, ha='left', va='center', force=False, **kw):
+    if not inframe(x, y, 300): return None
+    cands = cands or DEFC; first = None
+    for dx, dy, h, v in cands:
+        t = ax.text(x + inch2d(dx), y + inch2d(dy), s, fontproperties=font, color=color, ha=h, va=v, zorder=z, path_effects=halo(halo_w), clip_on=False, **kw)
+        b = bb_of(t)
+        if in_map(b) and not hit(b) and not on_grove(b): placed.append(b); return t
+        t.remove()
+        if first is None: first = (dx, dy, h, v)
+    if force:
+        dx, dy, h, v = first
+        t = ax.text(x + inch2d(dx), y + inch2d(dy), s, fontproperties=font, color=color, ha=h, va=v, zorder=z, path_effects=halo(halo_w), clip_on=False, **kw)
+        if in_map(bb_of(t)): placed.append(bb_of(t)); return t
+        t.remove()
+    return None
+def reserve(x, y, r_in):
+    p = ax.transData.transform((x, y)); r = r_in * DPI
+    placed.append((p[0] - r, p[1] - r, p[0] + r, p[1] + r))
+
+def text_on_path(xy, s, font, color, off_in=0.0, halo_w=2.0, z=11, track=0.0):
+    seg = np.hypot(*np.diff(xy, axis=0).T); cum = np.concatenate([[0], np.cumsum(seg)])
+    pt_to_m = INCH_M / 72.0
+    xw = TextPath((0, 0), 'x', prop=font).get_extents().width
+    adv = [TextPath((0, 0), s[:i] + 'x', prop=font).get_extents().width - xw for i in range(len(s))]
+    total = (TextPath((0, 0), s, prop=font).get_extents().width + track * (len(s) - 1)) * pt_to_m
+    if total > cum[-1]: return None
+    start = (cum[-1] - total) / 2; out = []
+    for i, ch in enumerate(s):
+        if ch == ' ': continue
+        d = start + (adv[i] + track * i) * pt_to_m
+        cw = TextPath((0, 0), ch, prop=font).get_extents().width * pt_to_m
+        dc = d + cw / 2
+        x = np.interp(dc, cum, xy[:, 0]); y = np.interp(dc, cum, xy[:, 1])
+        i0 = min(max(np.searchsorted(cum, dc), 1), len(cum) - 1)
+        ang = np.degrees(np.arctan2(xy[i0, 1] - xy[i0 - 1, 1], xy[i0, 0] - xy[i0 - 1, 0]))
+        x += -np.sin(np.radians(ang)) * off_in * INCH_M; y += np.cos(np.radians(ang)) * off_in * INCH_M
+        out.append(ax.text(x, y, ch, fontproperties=font, color=color, rotation=ang, rotation_mode='anchor', ha='center', va='center',
+                           zorder=z, path_effects=halo(halo_w, HALO, 0.85), clip_on=True))
+    return out
+def clear_of_labels(seg, pad=5):
+    for px, py in ax.transData.transform(seg[::3]):
+        for q in placed:
+            if q[0] - pad < px < q[2] + pad and q[1] - pad < py < q[3] + pad: return False
+    return True
+def best_path(lines, need_m, margin_m=2500, maxang=62, avoid=True):
+    geoms = []
+    for ln in lines: geoms += list(ln.geoms) if ln.geom_type.startswith('Multi') else [ln]
+    mg = linemerge(unary_union(geoms)); parts = list(mg.geoms) if mg.geom_type == 'MultiLineString' else [mg]
+    inner = box(X0 + margin_m, Y0 + margin_m, X1 - margin_m, Y1 - margin_m); best = None
+    for p in parts:
+        if p.length < need_m * 1.02: continue
+        n = int(p.length // 150)
+        if n < 4: continue
+        pts = np.array([p.interpolate(i * p.length / n).coords[0] for i in range(n + 1)])
+        pts[:, 0] = gaussian_filter1d(pts[:, 0], 7, mode='nearest'); pts[:, 1] = gaussian_filter1d(pts[:, 1], 7, mode='nearest')
+        cs_ = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(pts, axis=0).T))])
+        if cs_[-1] < need_m: continue
+        u = np.arange(0, cs_[-1], 150.0)
+        pts = np.c_[np.interp(u, cs_, pts[:, 0]), np.interp(u, cs_, pts[:, 1])]
+        w = int(need_m / 150.0) + 2
+        for s0 in range(0, len(pts) - w, 4):
+            seg = pts[s0:s0 + w]
+            if not all(inner.contains(Point(q)) for q in seg[::6]): continue
+            dirx = seg[-1, 0] - seg[0, 0]; diry = seg[-1, 1] - seg[0, 1]
+            if abs(dirx) < 0.35 * abs(diry): dirx = diry
+            if dirx < 0: seg = seg[::-1]
+            d = np.diff(seg, axis=0); a = np.unwrap(np.arctan2(d[:, 1], d[:, 0]))
+            turn = np.abs(np.diff(a)).sum() + np.ptp(a) * 2
+            if abs(np.degrees(a).mean()) > maxang: continue
+            if avoid and not clear_of_labels(seg): continue
+            if best is None or turn < best[0]: best = (turn, seg.copy())
+    return None if best is None else best[1]
+fl2 = flow[flow.gnis_name.notna()]
+def river_label(name, size, track=0.0, off=0.07, color=WATER_T, must=False, maxang=62):
+    sub = fl2[fl2.gnis_name == name]
+    if not len(sub): return
+    def attempt(lab, sz, **kw):
+        f = CORMI('Medium', sz)
+        w = (TextPath((0, 0), lab, prop=f).get_extents().width + track * (len(lab) - 1)) * INCH_M / 72.0
+        return best_path(list(sub.geometry), w * 1.06, maxang=maxang, **kw), f, lab
+    seg, f, lab = attempt(name, size)
+    if seg is None and not must:
+        short = name.replace(' River', '').replace(' Creek', '')
+        alts = [(short, size), (short, size - 1.2)] + ([(' '.join(name.split()[:2]), size - 0.5)] if 'Fork' in name else [])
+        for l2, s2 in alts:
+            seg, f, lab = attempt(l2, s2)
+            if seg is not None: break
+    if seg is None and must:
+        seg, f, lab = attempt(name, size, avoid=False)
+    if seg is None: print('no path for', name); return
+    out = text_on_path(seg, lab, f, color, off_in=off, track=track)
+    if out:
+        for t in out: placed.append(bb_of(t, 0))
+
+# --------------------------------------------------------------- badge placement
+BR = 0.086; rM = BR * INCH_M
+allg = pd.concat([g, trees]); geom_all = list(allg.geometry)
+badge_area = np.pi * rM ** 2
+g['small'] = (badge_area / (g.geometry.area)) > 0.22       # badge would hide a big share of the grove
+print('small groves (badge placed adjacent):', int(g.small.sum()), 'of', NGR)
+def ray_exit(poly, c, ang):
+    ln = LineString([c, (c[0] + np.cos(ang) * 12000, c[1] + np.sin(ang) * 12000)])
+    inter = poly.intersection(ln)
+    if inter.is_empty: return 0.0
+    pts = []
+    for gg in (inter.geoms if hasattr(inter, 'geoms') else [inter]):
+        pts += list(gg.coords)
+    return max(np.hypot(p[0] - c[0], p[1] - c[1]) for p in pts)
+ANG = np.radians(np.arange(0, 360, 22.5))
+pos = np.array([[p.x, p.y] for p in g.pt]); fixed = ~g.small.values
+nb = len(g)
+others_geom = [gg for gg in geom_all]
+def cost_for(i, cand):
+    c = Point(cand); k = 0.0
+    for m in range(len(g)):
+        if m == i: continue
+        d = np.hypot(*(pos[m] - cand))
+        if d < 2.15 * rM: k += (2.15 * rM - d) / rM * 6
+    for gg in others_geom:
+        dd = gg.distance(c)
+        if dd < 1.05 * rM: k += (1.05 * rM - dd) / rM * 4
+    return k
+order = list(np.argsort(-g.Acres.values))
+# first: fixed (on-grove) badges sit on the representative point; then place small-grove badges adjacent
+for it in range(3):
+    for i in order:
+        if fixed[i]: continue
+        r = g.iloc[i]; poly = r.geometry; c = (r.pt.x, r.pt.y); best = None
+        for ang in ANG:
+            tex = ray_exit(poly, c, ang)
+            for fac in (1.12, 1.5, 2.0):
+                cand = np.array([c[0] + np.cos(ang) * (tex + rM * fac), c[1] + np.sin(ang) * (tex + rM * fac)])
+                if not inframe(cand[0], cand[1], 800): continue
+                k = cost_for(i, cand) + 0.25 * fac + 0.12 * abs(np.degrees(ang) - 45) / 180
+                if best is None or k < best[0]: best = (k, cand)
+        if best is not None: pos[i] = best[1]
+g['bx'] = pos[:, 0]; g['by'] = pos[:, 1]
+for i, r in g.iterrows():
+    if r.small:
+        near = r.geometry.exterior.interpolate(r.geometry.exterior.project(Point(r.bx, r.by))) if r.geometry.geom_type == 'Polygon' else r.geometry.representative_point()
+        near = r.geometry.boundary.interpolate(r.geometry.boundary.project(Point(r.bx, r.by)))
+        ax.plot([near.x, r.bx], [near.y, r.by], color=RUST_D, lw=0.7, zorder=7)
+for _, r in g.iterrows():
+    ax.add_patch(Circle((r.bx, r.by), rM, fc=HALO, ec=RUST_D, lw=0.9, zorder=8))
+    ax.text(r.bx, r.by - rM * 0.04, str(r.num), fontproperties=CINZ('SemiBold', 5.6), color=RUST_D, ha='center', va='center', zorder=9)
+    reserve(r.bx, r.by, BR * 1.15)
+for _, r in g.iterrows():
+    if not r.small: reserve(r.pt.x, r.pt.y, 0.1)
+for _, r in trees.iterrows(): reserve(r.pt.x, r.pt.y, 0.1)
+
+# named grove labels
+NAMED = g[(g.Acres >= 800) | g.Name.isin(['General Grant', 'Big Stump', 'Muir', 'Kennedy', 'Redhill', 'Peyrone', 'Alder Creek', 'Middle Tule', 'Eden Creek', 'Castle Creek', 'South Fork', 'Converse Basin'])]
+for _, r in NAMED.iterrows():
+    cands = []
+    for R in (BR + 0.07, BR + 0.22, BR + 0.42, BR + 0.65):
+        cands += [(R, 0, 'left', 'center'), (-R, 0, 'right', 'center'), (0, R, 'center', 'bottom'), (0, -R, 'center', 'top'),
+                  (R, .05, 'left', 'bottom'), (-R, .05, 'right', 'bottom'), (R, -.05, 'left', 'top'), (-R, -.05, 'right', 'top')]
+    put(r.bx, r.by, r.Name, CORMI('SemiBold', 11.5), color=RUST_D, halo_w=2.8, cands=cands, force=True)
+for _, r in trees.iterrows():
+    put(r.pt.x, r.pt.y, r.Name, CORMI('SemiBold', 10.5), color=RUST_D, halo_w=2.6,
+        cands=[(0.1, 0, 'left', 'center'), (-0.1, 0, 'right', 'center'), (0, 0.11, 'center', 'bottom'), (0, -0.11, 'center', 'top')], force=True)
+
+# ---- peaks
+PEAKS = [('Mount Whitney', 14505), ('Mount Langley', 14032), ('Mount Tyndall', 14019), ('Mount Williamson', 14379), ('Mount Brewer', 13570),
+         ('Mount Kaweah', 13807), ('Alta Peak', 11204), ('Moro Rock', 6725), ('Mount Silliman', 11188), ('Triple Divide Peak', 12634),
+         ('Homers Nose', None), ('Buck Rock', None), ('Spanish Mountain', None), ('Mount Eisen', None), ('Mount Stewart', None), ('Table Mountain', None),
+         ('Mount Hutchings', None), ('Jordan Peak', None), ('Sirretta Peak', None), ('Kern Peak', None), ('The Needles', None), ('Tehipite Dome', None),
+         ('Dome Rock', None), ('Mount Harrington', None)]
+sm = gn[gn.feature_class == 'Summit']
+def lookup(nm):
+    c = sm[sm.feature_name == nm]
+    if len(c) > 1:
+        c = c[(c.lat > 35.75) & (c.lat < 37.2) & (c.lon > -119.45) & (c.lon < -117.8)]
+        if nm == 'Table Mountain': c = c[c.county_name == 'Tulare'][c.lat > 36.5]
+        if nm == 'Dome Rock': c = c[c.lat > 36.0][c.lat < 36.1]
+    return None if not len(c) else c.iloc[0].geometry
+for key, ft in PEAKS:
+    pt = lookup(key)
+    if pt is None or not inframe(pt.x, pt.y, 700): continue
+    ax.plot(pt.x, pt.y, marker='^', ms=6.2, mfc='#4A3A26', mec=HALO, mew=0.8, zorder=10)
+    reserve(pt.x, pt.y, 0.09)
+    lft = [(-0.1, 0, 'right', 'center'), (0.1, 0.0, 'left', 'center')] if key in ('Moro Rock', 'Mount Langley', 'Mount Whitney') else [(0.1, 0.0, 'left', 'center'), (-0.1, 0, 'right', 'center')]
+    t = put(pt.x, pt.y, key, CORM('SemiBold', 11), color='#3A2D1B', cands=lft + [(0.0, 0.12, 'center', 'bottom'), (0.0, -0.12, 'center', 'top'),
+            (0.1, 0.1, 'left', 'bottom'), (-0.1, 0.1, 'right', 'bottom')], force=True)
+    if t is not None and ft is not None:
+        bx = t.get_window_extent(REN); cx = ax.transData.inverted().transform(((bx.x0 + bx.x1) / 2, bx.y0))
+        t2 = ax.text(cx[0], cx[1] - inch2d(0.015), f'{ft:,} ft', fontproperties=CORMI('Medium', 9), color='#5A4A33', ha='center', va='top', zorder=12,
+                     path_effects=halo(2.2), clip_on=False)
+        placed.append(bb_of(t2))
+
+# ---- communities
+CITY = ['Porterville', 'Exeter', 'Woodlake', 'Lindsay', 'Orange Cove', 'Dinuba']
+TOWN = ['Three Rivers', 'Springville', 'Shaver Lake', 'Dinkey Creek', 'Miramonte', 'Badger', 'Pinehurst', 'Dunlap', 'Wilsonia', 'Grant Grove Village',
+        'Cedar Grove', 'Camp Nelson', 'Johnsondale', 'Ponderosa', 'Posey', 'California Hot Springs', 'Mineral King', 'Lemon Cove',
+        'Terra Bella', 'Whitney Portal', 'Hume', 'Alder Springs', 'Roads End', 'Sugarloaf Village', 'Lodgepole', 'Giant Forest Village']
+pp = gn[gn.feature_class == 'Populated Place']
+EXTRA = {'Lodgepole': (-118.7186, 36.6049), 'Giant Forest Village': (-118.7686, 36.5614)}
+def town(nm, big=False):
+    if nm in EXTRA: p = Point(*ll2xy(*EXTRA[nm]))
+    else:
+        c = pp[pp.feature_name == nm]
+        if nm == 'Dinkey Creek': c = c[c.county_name == 'Fresno']
+        if not len(c): return
+        p = c.iloc[0].geometry
+    if not inframe(p.x, p.y, 500): return
+    if big:
+        ax.plot(p.x, p.y, marker='s', ms=5.2, mfc='#3A2D1B', mec=HALO, mew=0.9, zorder=10); reserve(p.x, p.y, 0.08)
+        put(p.x, p.y, spaced(nm.upper(), ' '), CINZ('SemiBold', 9), color='#2C2418',
+            cands=[(0.1, 0, 'left', 'center'), (-0.1, 0, 'right', 'center'), (0, 0.11, 'center', 'bottom'), (0, -0.11, 'center', 'top')], force=True)
+    else:
+        ax.plot(p.x, p.y, marker='o', ms=3.6, mfc='#F0E6CF', mec='#3A2D1B', mew=0.9, zorder=10); reserve(p.x, p.y, 0.06)
+        put(p.x, p.y, nm, CORM('Medium', 10.5), color='#2C2418',
+            cands=[(0.07, 0, 'left', 'center'), (-0.07, 0, 'right', 'center'), (0, 0.09, 'center', 'bottom'), (0, -0.09, 'center', 'top'),
+                   (0.07, 0.07, 'left', 'bottom'), (-0.07, 0.07, 'right', 'bottom'), (0.07, -0.07, 'left', 'top'), (-0.07, -0.07, 'right', 'top')])
+for nm in CITY: town(nm, True)
+for nm in TOWN: town(nm)
+
+# ---- regional labels
+def area_try(cands, lines, font, color, rot=0, nsp=1, alpha=1.0, halo_w=2.4, must=False, sp=' '):
+    txt = '\n'.join((sp * nsp).join(list(l)) for l in lines)
+    for lon, lat in cands:
+        x, y = ll2xy(lon, lat)
+        t = ax.text(x, y, txt, fontproperties=font, color=color, ha='center', va='center', rotation=rot, zorder=11, alpha=alpha,
+                    path_effects=halo(halo_w, HALO, 0.55) if halo_w else None, clip_on=True, linespacing=1.25)
+        b = bb_of(t, 3)
+        if in_map(b) and not hit(b): placed.append(b); return True
+        t.remove()
+    if must:
+        x, y = ll2xy(*cands[0])
+        t = ax.text(x, y, txt, fontproperties=font, color=color, ha='center', va='center', rotation=rot, zorder=11, alpha=alpha,
+                    path_effects=halo(halo_w, HALO, 0.55) if halo_w else None, clip_on=True, linespacing=1.25)
+        placed.append(bb_of(t, 3)); print('forced', lines[0])
+    return False
+GREEN = '#223820'; BROWN = '#6B4218'; WILD = '#3A4B30'; TERR = '#4B4637'
+area_try([(-118.52, 36.97), (-118.45, 36.92), (-118.58, 36.88)], ['KINGS CANYON', 'NATIONAL PARK'], CINZ('SemiBold', 13.5), GREEN, nsp=2, must=True)
+area_try([(-118.49, 36.50), (-118.47, 36.44), (-118.50, 36.40), (-118.46, 36.56)], ['GREAT WESTERN DIVIDE'], CINZ('Medium', 10), TERR, rot=80, alpha=0.9)
+area_try([(-118.45, 36.385), (-118.40, 36.45), (-118.50, 36.33), (-118.42, 36.28)], ['SEQUOIA', 'NATIONAL PARK'], CINZ('SemiBold', 13.5), GREEN, nsp=2, must=True)
+area_try([(-118.95, 36.90), (-118.98, 36.94), (-118.90, 36.84), (-118.99, 36.82)], ['GIANT SEQUOIA', 'NATIONAL MONUMENT'], CINZ('Medium', 10), BROWN)
+area_try([(-118.80, 35.995), (-118.84, 36.07), (-118.78, 35.93), (-118.95, 36.12), (-118.70, 35.86)], ['GIANT SEQUOIA', 'NATIONAL MONUMENT'], CINZ('Medium', 10), BROWN)
+area_try([(-118.33, 36.22), (-118.30, 36.17), (-118.36, 36.26)], ['GOLDEN TROUT', 'WILDERNESS'], CORMI('SemiBold', 12), WILD)
+area_try([(-118.36, 36.82), (-118.40, 36.78)], ['JOHN MUIR WILDERNESS'], CORMI('SemiBold', 12), WILD, rot=-28)
+area_try([(-118.98, 36.585), (-118.96, 36.60), (-118.99, 36.55)], ['JENNIE LAKES', 'WILDERNESS'], CORMI('SemiBold', 10), WILD)
+area_try([(-119.12, 36.38), (-119.13, 36.30)], ['SAN JOAQUIN', 'VALLEY'], CINZ('Medium', 14), '#7E7046', nsp=2, alpha=0.9, halo_w=0)
+
+# rivers last, into the remaining space
+for nm, sz, tr, off in [('Kings River', 15, 4.5, 0.09), ('Kaweah River', 14, 4.0, 0.09), ('Tule River', 14, 1.5, 0.09), ('Kern River', 14, 4.0, 0.09),
+                        ('North Fork Kings River', 11, 0.6, 0.07), ('Middle Fork Kings River', 11, 0.6, 0.07), ('South Fork Kings River', 11, 0.6, 0.07),
+                        ('Marble Fork Kaweah River', 10, 0.4, 0.06), ('Middle Fork Kaweah River', 10, 0.4, 0.06), ('East Fork Kaweah River', 10, 0.4, 0.06),
+                        ('North Fork Kaweah River', 10, 0.4, 0.06), ('South Fork Kaweah River', 10, 0.4, 0.06), ('South Fork Tule River', 10, 0.4, 0.06),
+                        ('Little Kern River', 10, 0.4, 0.06), ('South Fork Kern River', 11, 0.6, 0.07), ('Dinkey Creek', 10, 0.4, 0.06),
+                        ('Deer Creek', 10, 0.4, 0.06), ('White River', 10, 0.4, 0.06), ('Bubbs Creek', 9.5, 0.3, 0.06), ('Roaring River', 9.5, 0.3, 0.06),
+                        ('Kern-Kaweah River', 9.5, 0.3, 0.06), ('Mill Creek', 9.5, 0.3, 0.06), ('North Fork Tule River', 9.5, 0.3, 0.06), ('Big Creek', 9.5, 0.3, 0.06)]:
+    river_label(nm, sz, tr, off, must=nm in T1, maxang=89 if nm in ('Kern River', 'South Fork Kern River', 'Little Kern River') else 62)
+for nm, lab in [('Pine Flat Lake', 'Pine Flat Lake'), ('Lake Kaweah', 'Lake Kaweah'), ('Lake Success', 'Lake Success'), ('Courtright Reservoir', 'Courtright Res.'),
+                ('Wishon Reservoir', 'Wishon Res.'), ('Hume Lake', 'Hume Lake')]:
+    s_ = water[water.gnis_name == nm].sort_values('areasqkm')
+    if len(s_):
+        c = s_.iloc[-1].geometry.representative_point()
+        put(c.x, c.y, lab, CORMI('Medium', 10), color=WATER_T, cands=[(0.1, 0.0, 'left', 'center'), (-0.1, 0, 'right', 'center'), (0, 0.1, 'center', 'bottom'), (0, -0.1, 'center', 'top')])
+
+# ---- neatline + graticule
+ax.add_patch(Rectangle((X0, Y0), W_M, H_M, fc='none', ec=INK, lw=1.6, zorder=30, clip_on=False))
+lons = np.linspace(-119.6, -117.7, 400); lats = np.linspace(35.7, 37.3, 400)
+for la in np.arange(35.8333, 37.21, 1 / 6):
+    xs_, ys_ = T_FWD.transform(lons, np.full_like(lons, la))
+    for edge_x, sgn in ((X0, -1), (X1, 1)):
+        yv = np.interp(edge_x, xs_, ys_)
+        if Y0 < yv < Y1:
+            major = abs(la * 2 - round(la * 2)) < 1e-6; L = 0.17 if major else 0.09
+            ax.plot([edge_x, edge_x + sgn * inch2d(L)], [yv, yv], color=INK, lw=1.0, clip_on=False, zorder=31)
+            if major:
+                tm = int(round(la * 60)); d, m = tm // 60, tm % 60
+                ax.text(edge_x + sgn * inch2d(0.24), yv, f"{d}°{m:02d}′N", fontproperties=CORM('Medium', 10.5), color=INK, ha='right' if sgn < 0 else 'left', va='center', clip_on=False, zorder=31)
+for lo in np.arange(-119.5, -117.7, 1 / 6):
+    xs_, ys_ = T_FWD.transform(np.full_like(lats, lo), lats)
+    for edge_y, sgn in ((Y0, -1), (Y1, 1)):
+        xv = np.interp(edge_y, ys_, xs_)
+        if X0 < xv < X1:
+            major = abs(lo * 2 - round(lo * 2)) < 1e-6; L = 0.17 if major else 0.09
+            ax.plot([xv, xv], [edge_y, edge_y + sgn * inch2d(L)], color=INK, lw=1.0, clip_on=False, zorder=31)
+            if major:
+                tm = int(round(abs(lo) * 60)); d, m = tm // 60, tm % 60
+                ax.text(xv, edge_y + sgn * inch2d(0.26), f"{d}°{m:02d}′W", fontproperties=CORM('Medium', 10.5), color=INK, ha='center', va='top' if sgn < 0 else 'bottom', clip_on=False, zorder=31)
+
+# ---- scale bar / north arrow on a paper plate (bottom-left of the map)
+lx, ly = X0 + inch2d(0.55), Y0 + inch2d(0.88)
+ax.add_patch(Rectangle((X0 + inch2d(0.18), Y0 + inch2d(0.18)), inch2d(4.75), inch2d(1.42), fc=PAPER, ec=INK, lw=1.0, alpha=0.96, zorder=29))
+ax.add_patch(Rectangle((X0 + inch2d(0.24), Y0 + inch2d(0.24)), inch2d(4.63), inch2d(1.30), fc='none', ec=INK, lw=0.4, zorder=29))
+seg = 5_000
+for i in range(3):
+    ax.add_patch(Rectangle((lx + i * seg, ly), seg, inch2d(0.075), fc=INK if i % 2 == 0 else HALO, ec=INK, lw=0.7, zorder=30))
+for i in range(4):
+    ax.text(lx + i * seg, ly + inch2d(0.13), f'{i * 5}', fontproperties=CORM('SemiBold', 10), color=INK, ha='center', va='bottom', zorder=31)
+ax.text(lx + 3 * seg + inch2d(0.1), ly + inch2d(0.13), 'km', fontproperties=CORMI('Medium', 10), color=INK, ha='left', va='bottom', zorder=31)
+mi = 1609.344
+for i in range(2):
+    ax.add_patch(Rectangle((lx + i * 5 * mi, ly - inch2d(0.115)), 5 * mi, inch2d(0.075), fc=INK if i % 2 == 0 else HALO, ec=INK, lw=0.7, zorder=30))
+for i in range(3):
+    ax.text(lx + i * 5 * mi, ly - inch2d(0.15), f'{i * 5}', fontproperties=CORM('SemiBold', 10), color=INK, ha='center', va='top', zorder=31)
+ax.text(lx + 2 * 5 * mi + inch2d(0.1), ly - inch2d(0.15), 'mi', fontproperties=CORMI('Medium', 10), color=INK, ha='left', va='top', zorder=31)
+nx_, ny_ = X0 + inch2d(4.35), Y0 + inch2d(0.88); R = inch2d(0.36)
+ax.add_patch(MPoly([[nx_, ny_ + R], [nx_ + R * .22, ny_], [nx_, ny_ - R * .28], [nx_ - R * .22, ny_]], closed=True, fc=INK, ec=INK, lw=0.6, zorder=30))
+ax.add_patch(MPoly([[nx_, ny_ + R], [nx_ + R * .22, ny_], [nx_, ny_ - R * .04]], closed=True, fc=HALO, ec=INK, lw=0.6, zorder=31))
+ax.add_patch(MPoly([[nx_ - R * .62, ny_], [nx_, ny_ + R * .09], [nx_ + R * .62, ny_], [nx_, ny_ - R * .09]], closed=True, fc='none', ec=INK, lw=0.7, zorder=30))
+ax.add_patch(Circle((nx_, ny_), R * 0.8, fc='none', ec=INK, lw=0.6, zorder=30))
+ax.text(nx_, ny_ + R * 1.12, 'N', fontproperties=CINZ('Bold', 12), color=INK, ha='center', va='bottom', zorder=31)
+fig.canvas.draw()
+
+# ======================================================================= PAGE OVERLAY
+def otext(x, y, s, font, color=INK, ha='left', va='baseline', **kw): return ov.text(x, y, s, fontproperties=font, color=color, ha=ha, va=va, **kw)
+def wrap(text, font_fn, size, max_in):
+    f = font_fn(size); words = text.split(); lines = []; cur = ''
+    for w_ in words:
+        t = (cur + ' ' + w_).strip()
+        if TextPath((0, 0), t, prop=f).get_extents().width / 72.0 > max_in and cur: lines.append(cur); cur = w_
+        else: cur = t
+    if cur: lines.append(cur)
+    return lines
+ov.add_patch(Rectangle((0.45, 0.45), PW - 0.9, PH - 0.9, fc='none', ec=INK, lw=2.6))
+ov.add_patch(Rectangle((0.62, 0.62), PW - 1.24, PH - 1.24, fc='none', ec=INK, lw=0.7))
+
+cx = PW / 2
+otext(cx, 34.28, spaced('GIANT SEQUOIA GROVES', ' '), CINZ('Bold', 64), color=INK, ha='center')
+otext(cx, 33.34, 'of the Southern Sierra Nevada', CORMI('Medium', 46), color=RUST_D, ha='center')
+ov.plot([cx - 4.6, cx - 0.35], [32.8, 32.8], color=INK, lw=0.9); ov.plot([cx + 0.35, cx + 4.6], [32.8, 32.8], color=INK, lw=0.9)
+ov.add_patch(MPoly([[cx, 32.88], [cx + .13, 32.8], [cx, 32.72], [cx - .13, 32.8]], closed=True, fc=RUST, ec=RUST, lw=0.5))
+otext(cx, 32.33, 'Western slope, Kings River to Deer Creek  ·  Sequoiadendron giganteum  ·  Fresno, Tulare & Kern Counties, California', CORM('Medium', 19.5), color=INK2, ha='center')
+otext(cx, 31.98, f'{NGR} groves  ·  {TOTAL_AC:,.0f} acres  ·  shown over USFS CALVEG habitat', CORMI('Medium', 16.5), color=RUST_D, ha='center')
+def bignum(x, y, num, label):
+    otext(x, y, num, PLAY(40), color=RUST_D, ha='center'); otext(x, y - 0.38, label, CORMI('Medium', 16), color=INK2, ha='center')
+
+# ---- locator inset
+lx0, ly0, lw_, lh_ = 20.0, 32.55, 1.85, 2.45
+caU = ca.to_crs(3310); cb = caU.total_bounds; sc = min(lw_ / (cb[2] - cb[0]), lh_ / (cb[3] - cb[1]))
+ox = lx0 + (lw_ - (cb[2] - cb[0]) * sc) / 2; oy = ly0 + (lh_ - (cb[3] - cb[1]) * sc) / 2
+for geom in caU.geometry:
+    for p in (geom.geoms if geom.geom_type.startswith('Multi') else [geom]):
+        xy = np.array(p.exterior.coords); ov.add_patch(MPoly(np.c_[(xy[:, 0] - cb[0]) * sc + ox, (xy[:, 1] - cb[1]) * sc + oy], closed=True, fc='#E6DCBF', ec=INK, lw=0.7))
+fb = gpd.GeoSeries([FRAME], crs=CRS).to_crs(3310).total_bounds
+ov.add_patch(Rectangle(((fb[0] - cb[0]) * sc + ox, (fb[1] - cb[1]) * sc + oy), (fb[2] - fb[0]) * sc, (fb[3] - fb[1]) * sc, fc=RUST, ec=RUST_D, lw=0.9, alpha=0.85))
+otext(lx0 + lw_ / 2 - 0.05, ly0 - 0.2, 'CALIFORNIA', CINZ('Medium', 9), color=INK2, ha='center')
+
+# ---- right column: groves legend
+ROWH = 0.178
+y = MTOP - 0.02
+otext(RX, y - 0.12, 'GROVES', CINZ('Bold', 24), color=INK)
+for ln_, dy in zip(wrap('Numbered north to south within each river watershed. Bars show acreage; elevation is mean surface height (SRTM 1″).', lambda s_: CORMI('Medium', s_), 11.5, RW), (0.0, 0.2, 0.4)):
+    otext(RX, y - 0.42 - dy, ln_, CORMI('Medium', 11.5), color=INK2)
+y -= 1.05
+ov.plot([RX, RR], [y, y], color=INK, lw=1.0)
+otext(RR - 0.85, y - 0.17, 'ACRES', CINZ('Medium', 7.5), color=INK2, ha='right'); otext(RR, y - 0.17, 'MEAN ELEV.', CINZ('Medium', 7.5), color=INK2, ha='right')
+y -= 0.38
+BAR0, BARW = 2.0, 0.55
+for b in ORDER:
+    sub = g[g.basin == b]
+    otext(RX, y, (b + ' watershed').upper(), CINZ('SemiBold', 10), color=RUST_D)
+    otext(RR, y, f'{len(sub)} groves · {sub.Acres.sum():,.0f} ac', CORMI('Medium', 10.5), color=INK2, ha='right')
+    ov.plot([RX, RR], [y - 0.06, y - 0.06], color=RUST, lw=0.5, alpha=.7)
+    y -= ROWH + 0.02
+    for _, r in sub.iterrows():
+        ov.add_patch(Circle((RX + 0.1, y + 0.03), 0.066, fc=HALO, ec=RUST_D, lw=0.7))
+        ov.text(RX + 0.1, y + 0.03 - 0.004, str(r.num), fontproperties=CINZ('SemiBold', 5.4), color=RUST_D, ha='center', va='center')
+        otext(RX + 0.26, y, r.Name, CORM('SemiBold', 10), color=INK)
+        ov.add_patch(Rectangle((RX + BAR0, y - 0.005), max(BARW * r.Acres / g.Acres.max(), 0.015), 0.085, fc=RUST, ec='none', alpha=0.92))
+        otext(RR - 0.85, y, f'{r.Acres:,.0f}' if r.Acres >= 1 else f'{r.Acres:.1f}', CORM('SemiBold', 10), color=INK, ha='right')
+        otext(RR, y, f'{r.emean_ft:,.0f} ft', CORM('Medium', 10), color=INK2, ha='right')
+        y -= ROWH
+    y -= 0.07
+# isolated trees
+otext(RX, y, 'STOIC TREES', CINZ('SemiBold', 10), color=RUST_D)
+otext(RR, y, f'{NTR} trees · {trees.Acres.sum():.1f} ac', CORMI('Medium', 10.5), color=INK2, ha='right')
+ov.plot([RX, RR], [y - 0.06, y - 0.06], color=RUST, lw=0.5, alpha=.7)
+y -= ROWH + 0.02
+for _, r in trees.iterrows():
+    ov.plot([RX + 0.1], [y + 0.03], marker='D', ms=6.2, mfc=RUST, mec=HALO, mew=1.0)
+    otext(RX + 0.26, y, r.Name, CORMI('SemiBold', 10), color=INK)
+    otext(RR - 0.85, y, f'{r.Acres:.2f}', CORM('SemiBold', 10), color=INK, ha='right')
+    otext(RR, y, f'{r.emean_ft:,.0f} ft', CORM('Medium', 10), color=INK2, ha='right')
+    y -= ROWH
+SL = 1.8
+y -= 0.14
+# blurb
+blurb = ('Single giant sequoias standing apart from any grove, listed separately in the 2023 inventory. '
+         'Each is marked with a diamond, is not numbered, and is not counted in the grove totals or acreage.')
+lines_ = wrap(blurb, lambda s_: CORM('Medium', s_), 10.5, RW - 0.3)
+bh = 0.27 + 0.178 * len(lines_) - 0.02
+ov.add_patch(Rectangle((RX, y - bh), RW, bh, fc=HALO, ec=INK, lw=0.7, alpha=0.55))
+yy = y - 0.27
+for ln_ in lines_:
+    otext(RX + 0.14, yy, ln_, CORM('Medium', 10.5), color=INK2); yy -= 0.178
+y = y - bh - 0.3 - SL * 1.0
+# habitat key
+otext(RX, y, 'HABITAT', CINZ('Bold', 12), color=INK)
+otext(RX + 1.15, y + 0.01, 'USFS CALVEG broad assemblages', CORMI('Medium', 10.5), color=INK2)
+ov.plot([RX, RR], [y - 0.1, y - 0.1], color=INK, lw=0.8)
+y -= 0.38
+gl = json.load(open(D + 'proc/veg_groups.json'))
+for gid, lab in gl:
+    if gid in (13, 14, 8): continue
+    ov.add_patch(Rectangle((RX, y - 0.035), 0.32, 0.15, fc=terrain.VEG_COL[gid], ec=INK2, lw=0.4))
+    otext(RX + 0.46, y, lab, CORM('Medium', 10.5), color=INK); y -= 0.215
+ov.add_patch(Rectangle((RX, y - 0.035), 0.32, 0.15, fc=terrain.VEG_COL[8], ec=INK2, lw=0.4))
+otext(RX + 0.46, y, 'Sagebrush & desert scrub', CORM('Medium', 10.5), color=INK); y -= 0.215
+y -= 0.28 + SL * 1.0
+# symbol key (two columns)
+otext(RX, y, 'MAP KEY', CINZ('Bold', 12), color=INK); ov.plot([RX, RR], [y - 0.1, y - 0.1], color=INK, lw=0.8)
+y -= 0.4
+def _badge(x, yv): ov.add_patch(Circle((x, yv), 0.08, fc=HALO, ec=RUST_D, lw=0.8)); ov.text(x, yv - 0.004, '7', fontproperties=CINZ('SemiBold', 6), color=RUST_D, ha='center', va='center')
+KEY = [(lambda x, yv: ov.add_patch(Rectangle((x - 0.14, yv - 0.045), 0.28, 0.09, fc=RUST, ec=RUST_D, lw=0.6)), 'Sequoia grove'),
+       (_badge, 'Grove number'),
+       (lambda x, yv: ov.plot([x], [yv], marker='D', ms=6, mfc=RUST, mec=HALO, mew=1.0), 'Stoic tree'),
+       (lambda x, yv: ov.plot([x - 0.16, x + 0.16], [yv, yv], color='#46778B', lw=1.6), 'River / creek'),
+       (lambda x, yv: ov.add_patch(Rectangle((x - 0.14, yv - 0.05), 0.28, 0.1, fc='#8FB4C1', ec='#4F7C8F', lw=0.6)), 'Reservoir'),
+       (lambda x, yv: ov.plot([x - 0.16, x + 0.16], [yv, yv], color='#243A22', lw=1.5, ls=(0, (5, 1.6, 1, 1.6))), 'National park'),
+       (lambda x, yv: ov.plot([x - 0.16, x + 0.16], [yv, yv], color='#6E4420', lw=1.2, ls=(0, (3, 2))), 'National monument'),
+       (lambda x, yv: ov.plot([x - 0.16, x + 0.16], [yv, yv], color='#38482F', lw=1.0, ls=(0, (1, 2))), 'Wilderness'),
+       (lambda x, yv: ov.plot([x], [yv], marker='^', ms=6.5, mfc='#4A3A26', mec=HALO, mew=0.8), 'Peak'),
+       (lambda x, yv: ov.plot([x], [yv], marker='o', ms=4, mfc='#F0E6CF', mec='#3A2D1B', mew=0.9), 'Community')]
+for k, (sym, txt) in enumerate(KEY):
+    cxk = RX + (k % 2) * (RW / 2); cyk = y - (k // 2) * 0.27
+    sym(cxk + 0.2, cyk + 0.04); otext(cxk + 0.5, cyk, txt, CORM('Medium', 10.5), color=INK)
+print('right column bottom y =', round(y - 5 * 0.27, 2), '  map bottom y =', round(MY, 2))
+
+# ---- footer
+FY = 2.45
+ov.plot([MX, RR], [FY + 0.26, FY + 0.26], color=INK, lw=0.7)
+src = [('Groves & stoic trees', 'OGS Groves 2023 (92 groves + 4 stoic trees range-wide), compiled by the USDA Forest Service Pacific Southwest Region Mapping & Remote Sensing Team, Sequoia & Kings Canyon NPs, BLM, Save the Redwoods League and UC; hosted by GreenInfo Network. Groves north of Nelder are off this map.'),
+       ('Habitat', 'USDA Forest Service Region 5 Existing Vegetation (CALVEG), South Sierra and Central Valley zones; regional dominance types grouped here into broad assemblages. Rock shown is CALVEG “Barren”.'),
+       ('Terrain', 'USGS/NASA SRTM 1-arc-second elevation (AWS Terrain Tiles); multidirectional hillshade; elevations are surface heights, ±20 m.'),
+       ('Hydrography & names', 'USGS National Hydrography Dataset (HU4 1803) and Watershed Boundary Dataset (HUC-8 watersheds); USGS Geographic Names Information System.'),
+       ('Public lands', 'National Park Service land-resources boundary data; USDA Forest Service Enterprise Data Warehouse (wilderness, Giant Sequoia National Monument).')]
+for k, (a, b) in enumerate(src):
+    otext(MX, FY - k * 0.2, a + ':', CORM('Bold', 9.5), color=INK)
+    wl = wrap(b, lambda s_: CORM('Medium', s_), 9.5, RR - MX - 2.15)
+    otext(MX + 2.1, FY - k * 0.2, wl[0] + ('…' if len(wl) > 1 and False else ''), CORM('Medium', 9.5), color=INK2)
+    if len(wl) > 1:
+        # second line (rare) shifts remaining rows: handled by short sources above
+        otext(MX + 2.1, FY - k * 0.2 - 0.15, wl[1], CORM('Medium', 9.5), color=INK2)
+otext(RR, 1.02, 'Projection: UTM Zone 11N (NAD83)  ·  Hillshade az 315°  ·  Map & design: generated with Claude Code', CORMI('Medium', 10), color=INK2, ha='right')
+fig.savefig(OUT, dpi=DPI, facecolor=PAPER)
+print('saved', OUT)
