@@ -498,7 +498,7 @@ otext(cx, 33.34, 'of the Southern Sierra Nevada', CORMI('Medium', 46), color=RUS
 ov.plot([cx - 4.6, cx - 0.35], [32.8, 32.8], color=INK, lw=0.9); ov.plot([cx + 0.35, cx + 4.6], [32.8, 32.8], color=INK, lw=0.9)
 ov.add_patch(MPoly([[cx, 32.88], [cx + .13, 32.8], [cx, 32.72], [cx - .13, 32.8]], closed=True, fc=RUST, ec=RUST, lw=0.5))
 otext(cx, 32.33, 'Western slope, Kings River to Deer Creek  ·  Sequoiadendron giganteum  ·  Fresno, Tulare & Kern Counties, California', CORM('Medium', 19.5), color=INK2, ha='center')
-otext(cx, 31.98, f'{NGR} groves  ·  {TOTAL_AC:,.0f} acres  ·  shown over USFS CALVEG habitat', CORMI('Medium', 16.5), color=RUST_D, ha='center')
+otext(cx, 31.98, f'{NGR} groves  ·  {TOTAL_AC:,.0f} acres', CORMI('Medium', 16.5), color=RUST_D, ha='center')
 def bignum(x, y, num, label):
     otext(x, y, num, PLAY(40), color=RUST_D, ha='center'); otext(x, y - 0.38, label, CORMI('Medium', 16), color=INK2, ha='center')
 
