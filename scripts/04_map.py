@@ -740,7 +740,8 @@ def draw_key(y):
     otext(RX, y, 'MAP KEY', CINZ('Bold', 12), color=INK); ov.plot([RX, RR], [y - 0.1, y - 0.1], color=INK, lw=0.8)
     y -= 0.4
     def _badge(x, yv): ov.add_patch(Circle((x, yv), 0.08, fc=HALO, ec=RUST_D, lw=0.8)); ov.text(x, yv - 0.004, '7', fontproperties=CINZ('SemiBold', 6), color=RUST_D, ha='center', va='center')
-    KEY = [(_badge, 'Grove number'),
+    KEY = [(lambda x, yv: ov.add_patch(Rectangle((x - 0.14, yv - 0.045), 0.28, 0.09, fc=RUST, ec=RUST_D, lw=0.6)), 'Sequoia grove'),
+           (_badge, 'Grove number'),
            (lambda x, yv: ov.plot([x], [yv], marker='D', ms=6, mfc=RUST, mec=HALO, mew=1.0), 'Stoic tree'),
            (lambda x, yv: ov.plot([x - 0.16, x + 0.16], [yv, yv], color='#46778B', lw=1.6), 'River / creek'),
            (lambda x, yv: ov.add_patch(Rectangle((x - 0.14, yv - 0.05), 0.28, 0.1, fc='#8FB4C1', ec='#4F7C8F', lw=0.6)), 'Reservoir'),
@@ -757,7 +758,7 @@ def draw_key(y):
     return y - ((len(KEY) + 1) // 2 - 1) * 0.27
 
 n_hab = len([1 for gid_, _ in json.load(open(D + 'proc/veg_groups.json')) if gid_ not in (13, 14, 8)]) + 1
-H_KEY = 0.4 + ((10 + 1) // 2 - 1) * 0.27 + 0.1; H_HAB = 0.38 + n_hab * 0.215
+H_KEY = 0.4 + ((11 + 1) // 2 - 1) * 0.27 + 0.1; H_HAB = 0.38 + n_hab * 0.215
 free = (y - 0.05) - MY - H_KEY - H_HAB            # leftover height in the right column, spread evenly
 gap_ = max(free / 2, 0.2)
 y_key = y - gap_
