@@ -367,11 +367,11 @@ PEAKS = [('Mount Whitney', 14505), ('Mount Langley', 14032), ('Mount Tyndall', 1
          ('Homers Nose', None), ('Buck Rock', None), ('Spanish Mountain', None), ('Mount Eisen', None), ('Mount Stewart', None), ('Table Mountain', None),
          ('Mount Hutchings', None), ('Jordan Peak', None), ('Sirretta Peak', None), ('Kern Peak', None), ('The Needles', None), ('Tehipite Dome', None),
          ('Dome Rock', None), ('Mount Harrington', None),
-         ('Sawtooth Peak', None), ('Lippincott Mountain', None), ('Eagle Scout Peak', None), ('Black Kaweah', None), ('Charlotte Dome', None), ('Kettle Dome', None),
+         ('Sawtooth Peak', 12343), ('Lippincott Mountain', None), ('Eagle Scout Peak', None), ('Black Kaweah', None), ('Charlotte Dome', None), ('Kettle Dome', None),
          ('Ball Dome', None), ('Castle Rocks', None), ('Sheep Mountain', None), ('Sherman Peak', None), ('Tharps Rock', None), ('Mount Maddox', None),
          ('Cahoon Rock', None), ('Mount Stanford', None), ('Midway Mountain', None), ('Mount Florence', None), ('Lookout Mountain', None), ('Maggie Mountain', None),
          ('Mount Genevra', None), ('Mount Gould', None), ('Mount Pinchot', None), ('Sentinel Dome', None), ('Miners Nose', None), ('Hogback Peak', None)]
-MAJOR = {'Mount Whitney', 'Mount Langley', 'Mount Tyndall', 'Mount Williamson', 'Mount Brewer', 'Mount Kaweah', 'Alta Peak', 'Moro Rock', 'Mount Silliman',
+MAJOR = {'Sawtooth Peak', 'Mount Whitney', 'Mount Langley', 'Mount Tyndall', 'Mount Williamson', 'Mount Brewer', 'Mount Kaweah', 'Alta Peak', 'Moro Rock', 'Mount Silliman',
          'Triple Divide Peak', 'Homers Nose', 'Buck Rock', 'Tehipite Dome', 'Spanish Mountain', 'Dome Rock', 'Jordan Peak', 'Table Mountain'}
 sm = gn[gn.feature_class == 'Summit']
 def lookup(nm):
@@ -386,6 +386,7 @@ def place_peaks(want_major):
     if (key in MAJOR) != want_major: continue
     pt = lookup(key)
     if pt is None or not inframe(pt.x, pt.y, 700): continue
+    n0 = len(placed)
     reserve(pt.x, pt.y, 0.09)
     lft = [(-0.1, 0, 'right', 'center'), (0.1, 0.0, 'left', 'center')] if key in ('Moro Rock', 'Mount Langley', 'Mount Whitney') else [(0.1, 0.0, 'left', 'center'), (-0.1, 0, 'right', 'center')]
     major = key in MAJOR
@@ -393,12 +394,13 @@ def place_peaks(want_major):
             (0.1, 0.1, 'left', 'bottom'), (-0.1, 0.1, 'right', 'bottom'), (0.1, -0.1, 'left', 'top'), (-0.1, -0.1, 'right', 'top')], force=False)
     if t is None: continue                                   # no clear space: skip the peak rather than overprint
     ax.plot(pt.x, pt.y, marker='^', ms=6.2 if major else 5.2, mfc='#4A3A26', mec=HALO, mew=0.8, zorder=10)
-    if ft is not None:
+    if ft is not None and ft >= 11000:                      # elevations only on the high peaks
         bx = t.get_window_extent(REN); cx = ax.transData.inverted().transform(((bx.x0 + bx.x1) / 2, bx.y0))
         t2 = ax.text(cx[0], cx[1] - inch2d(0.015), f'{ft:,} ft', fontproperties=CORMI('Medium', 9), color='#5A4A33', ha='center', va='top', zorder=12,
                      path_effects=halo(2.2), clip_on=False)
-        if hit(bb_of(t2)): t2.remove()
-        else: placed.append(bb_of(t2))
+        b2 = bb_of(t2); others = placed[:n0] + placed[n0 + 2:]
+        if any(not (b2[2] < q[0] or b2[0] > q[2] or b2[3] < q[1] or b2[1] > q[3]) for q in others) or not in_map(b2): t2.remove()
+        else: placed.append(b2)
 
 
 place_peaks(True)
@@ -462,6 +464,7 @@ items = pd.concat([g[['Name', 'Acres', 'geometry', 'bx', 'by']].assign(rad=BR * 
 items['dens'] = [sum(1 for j, q in items.iterrows() if j != i and np.hypot(q.bx - r.bx, q.by - r.by) < 1.1 * INCH_M) for i, r in items.iterrows()]
 items['big'] = items.Acres >= 800
 items['gi'] = np.arange(len(items)); items['tree'] = items.gi >= len(g)
+NUDGE_PX = {'Redwood Creek': (0, 14)}      # label nudged up (pixels at 100 dpi) to clear the road and river label below it
 unlabelled = []
 for _, r in items.sort_values(['tree', 'big', 'dens', 'Acres'], ascending=[False, False, False, False]).iterrows():
     base = 12.5 if r.big else 10.5
@@ -482,6 +485,9 @@ for _, r in items.sort_values(['tree', 'big', 'dens', 'Acres'], ascending=[False
         if r.Name in ('Giant Forest', 'Atwell'): print('DBG', r.Name, r.bx, r.by, r.rad, in_map((0,0,1,1)))
         continue
     sz, (k, ctr, bx_, ls, p0, p1) = done
+    if r.Name in NUDGE_PX:
+        dxy = np.array(NUDGE_PX[r.Name]) * PXS; ctr = ctr + dxy; bx_ = (bx_[0] + dxy[0], bx_[1] + dxy[1], bx_[2] + dxy[0], bx_[3] + dxy[1])
+        if p1 is not None: p1 = p1 + dxy; ls = _LS([tuple(p0), tuple(p1)])
     ctr_d = ax.transData.inverted().transform(ctr)
     t = ax.text(ctr_d[0], ctr_d[1], r.Name, fontproperties=CORMI('SemiBold', sz), color=RUST_D, ha='center', va='center', zorder=12, path_effects=halo(2.4), clip_on=False)
     placed.append(bb_of(t, 1.0))
@@ -534,11 +540,6 @@ def road_label(name, size=8.6):
     out = text_on_path(seg, name, f, '#3F3226', off_in=0.0, halo_w=2.2, track=0.4, z=11.5)
     if out:
         for t in out: placed.append(bb_of(t, 0))
-for rn in ['CA 198', 'CA 180', 'CA 190', 'CA 245', 'CA 65', 'CA 63', 'CA 168', 'CA 155', 'Generals Highway', 'Mineral King Road', 'Kings Canyon Road']:
-    road_label(rn, 9.2 if rn.startswith('CA') else 8.8)
-fsl = roads[roads.cls == 'forest']; fsl = fsl[fsl.name.str.contains(r'\b(?:Road|Rd|Hwy|Highway|Lodge)\b', regex=True)]
-for rn in fsl.assign(L=fsl.geometry.length).sort_values('L', ascending=False).name.head(6): road_label(rn, 8.0)
-
 # ---- regional labels
 def area_try(cands, lines, font, color, rot=0, nsp=1, alpha=1.0, halo_w=2.4, must=False, sp=' '):
     txt = '\n'.join((sp * nsp).join(list(l)) for l in lines)
@@ -575,6 +576,13 @@ for nm, sz, tr, off in [('Kings River', 15, 4.5, 0.09), ('Kaweah River', 14, 4.0
                         ('Deer Creek', 10, 0.4, 0.06), ('White River', 10, 0.4, 0.06), ('Bubbs Creek', 9.5, 0.3, 0.06), ('Roaring River', 9.5, 0.3, 0.06),
                         ('Kern-Kaweah River', 9.5, 0.3, 0.06), ('Mill Creek', 9.5, 0.3, 0.06), ('North Fork Tule River', 9.5, 0.3, 0.06), ('Big Creek', 9.5, 0.3, 0.06)]:
     river_label(nm, sz, tr, off, must=nm in T1, maxang=89 if nm in ('Kern River', 'South Fork Kern River', 'Little Kern River') else 62)
+# road names go in after the rivers so the river names keep their best stretches
+for rn in ['CA 198', 'CA 180', 'CA 190', 'CA 245', 'CA 65', 'CA 63', 'CA 168', 'CA 155', 'Generals Highway', 'Mineral King Road', 'Kings Canyon Road']:
+    road_label(rn, 9.2 if rn.startswith('CA') else 8.8)
+fsl = roads[roads.cls == 'forest']; fsl = fsl[fsl.name.str.contains(r'\b(?:Road|Rd|Hwy|Highway|Lodge)\b', regex=True)]
+for rn in fsl.assign(L=fsl.geometry.length).sort_values('L', ascending=False).name.head(6): road_label(rn, 8.0)
+
+
 for nm, lab in [('Pine Flat Lake', 'Pine Flat Lake'), ('Lake Kaweah', 'Lake Kaweah'), ('Lake Success', 'Lake Success'), ('Courtright Reservoir', 'Courtright Res.'),
                 ('Wishon Reservoir', 'Wishon Res.'), ('Hume Lake', 'Hume Lake')]:
     s_ = water[water.gnis_name == nm].sort_values('areasqkm')
@@ -712,38 +720,51 @@ ov.add_patch(Rectangle((RX, y - bh), RW, bh, fc=HALO, ec=INK, lw=0.7, alpha=0.55
 yy = y - 0.27
 for ln_ in lines_:
     otext(RX + 0.14, yy, ln_, CORM('Medium', 10.5), color=INK2); yy -= 0.178
-y = y - bh - 0.3 - SL * 1.0
-# habitat key
-otext(RX, y, 'HABITAT', CINZ('Bold', 12), color=INK)
-ov.plot([RX, RR], [y - 0.1, y - 0.1], color=INK, lw=0.8)
-y -= 0.38
-gl = json.load(open(D + 'proc/veg_groups.json'))
-for gid, lab in gl:
-    if gid in (13, 14, 8): continue
-    ov.add_patch(Rectangle((RX, y - 0.035), 0.32, 0.15, fc=terrain.VEG_COL[gid], ec=INK2, lw=0.4))
-    otext(RX + 0.46, y, lab, CORM('Medium', 10.5), color=INK); y -= 0.215
-ov.add_patch(Rectangle((RX, y - 0.035), 0.32, 0.15, fc=terrain.VEG_COL[8], ec=INK2, lw=0.4))
-otext(RX + 0.46, y, 'Sagebrush & desert scrub', CORM('Medium', 10.5), color=INK); y -= 0.215
-y -= 0.28 + SL * 1.0
-# symbol key (two columns)
-otext(RX, y, 'MAP KEY', CINZ('Bold', 12), color=INK); ov.plot([RX, RR], [y - 0.1, y - 0.1], color=INK, lw=0.8)
-y -= 0.4
-def _badge(x, yv): ov.add_patch(Circle((x, yv), 0.08, fc=HALO, ec=RUST_D, lw=0.8)); ov.text(x, yv - 0.004, '7', fontproperties=CINZ('SemiBold', 6), color=RUST_D, ha='center', va='center')
-KEY = [(lambda x, yv: ov.add_patch(Rectangle((x - 0.14, yv - 0.045), 0.28, 0.09, fc=RUST, ec=RUST_D, lw=0.6)), 'Sequoia grove'),
-       (_badge, 'Grove number'),
-       (lambda x, yv: ov.plot([x], [yv], marker='D', ms=6, mfc=RUST, mec=HALO, mew=1.0), 'Stoic tree'),
-       (lambda x, yv: ov.plot([x - 0.16, x + 0.16], [yv, yv], color='#46778B', lw=1.6), 'River / creek'),
-       (lambda x, yv: ov.add_patch(Rectangle((x - 0.14, yv - 0.05), 0.28, 0.1, fc='#8FB4C1', ec='#4F7C8F', lw=0.6)), 'Reservoir'),
-       (lambda x, yv: ov.plot([x - 0.16, x + 0.16], [yv, yv], color='#243A22', lw=1.5, ls=(0, (5, 1.6, 1, 1.6))), 'National park'),
-       (lambda x, yv: ov.plot([x - 0.16, x + 0.16], [yv, yv], color='#6E4420', lw=1.2, ls=(0, (3, 2))), 'National monument'),
-       (lambda x, yv: ov.plot([x - 0.16, x + 0.16], [yv, yv], color='#38482F', lw=1.0, ls=(0, (1, 2))), 'Wilderness'),
-       (lambda x, yv: ov.plot([x - 0.16, x + 0.16], [yv, yv], color=ROAD_COL, lw=1.3), 'Highway / road'),
-       (lambda x, yv: ov.plot([x], [yv], marker='^', ms=6.5, mfc='#4A3A26', mec=HALO, mew=0.8), 'Peak'),
-       (lambda x, yv: ov.plot([x], [yv], marker='o', ms=4, mfc='#F0E6CF', mec='#3A2D1B', mew=0.9), 'Community')]
-for k, (sym, txt) in enumerate(KEY):
-    cxk = RX + (k % 2) * (RW / 2); cyk = y - (k // 2) * 0.27
-    sym(cxk + 0.2, cyk + 0.04); otext(cxk + 0.5, cyk, txt, CORM('Medium', 10.5), color=INK)
-print('right column bottom y =', round(y - 5 * 0.27, 2), '  map bottom y =', round(MY, 2))
+y = y - bh - 0.3
+def draw_habitat(y):
+    # habitat key
+    otext(RX, y, 'HABITAT', CINZ('Bold', 12), color=INK)
+    ov.plot([RX, RR], [y - 0.1, y - 0.1], color=INK, lw=0.8)
+    y -= 0.38
+    gl = json.load(open(D + 'proc/veg_groups.json'))
+    for gid, lab in gl:
+        if gid in (13, 14, 8): continue
+        ov.add_patch(Rectangle((RX, y - 0.035), 0.32, 0.15, fc=terrain.VEG_COL[gid], ec=INK2, lw=0.4))
+        otext(RX + 0.46, y, lab, CORM('Medium', 10.5), color=INK); y -= 0.215
+    ov.add_patch(Rectangle((RX, y - 0.035), 0.32, 0.15, fc=terrain.VEG_COL[8], ec=INK2, lw=0.4))
+    otext(RX + 0.46, y, 'Sagebrush & desert scrub', CORM('Medium', 10.5), color=INK); y -= 0.215
+    return y
+
+def draw_key(y):
+    # symbol key (two columns)
+    otext(RX, y, 'MAP KEY', CINZ('Bold', 12), color=INK); ov.plot([RX, RR], [y - 0.1, y - 0.1], color=INK, lw=0.8)
+    y -= 0.4
+    def _badge(x, yv): ov.add_patch(Circle((x, yv), 0.08, fc=HALO, ec=RUST_D, lw=0.8)); ov.text(x, yv - 0.004, '7', fontproperties=CINZ('SemiBold', 6), color=RUST_D, ha='center', va='center')
+    KEY = [(_badge, 'Grove number'),
+           (lambda x, yv: ov.plot([x], [yv], marker='D', ms=6, mfc=RUST, mec=HALO, mew=1.0), 'Stoic tree'),
+           (lambda x, yv: ov.plot([x - 0.16, x + 0.16], [yv, yv], color='#46778B', lw=1.6), 'River / creek'),
+           (lambda x, yv: ov.add_patch(Rectangle((x - 0.14, yv - 0.05), 0.28, 0.1, fc='#8FB4C1', ec='#4F7C8F', lw=0.6)), 'Reservoir'),
+           (lambda x, yv: ov.plot([x - 0.16, x + 0.16], [yv, yv], color='#243A22', lw=1.5, ls=(0, (5, 1.6, 1, 1.6))), 'National park'),
+           (lambda x, yv: ov.plot([x - 0.16, x + 0.16], [yv, yv], color='#6E4420', lw=1.2, ls=(0, (3, 2))), 'National monument'),
+           (lambda x, yv: ov.plot([x - 0.16, x + 0.16], [yv, yv], color='#38482F', lw=1.0, ls=(0, (1, 2))), 'Wilderness'),
+           (lambda x, yv: ov.plot([x - 0.16, x + 0.16], [yv, yv], color=ROAD_COL, lw=1.3), 'Highway / road'),
+           (lambda x, yv: ov.plot([x], [yv], marker='^', ms=6.5, mfc='#4A3A26', mec=HALO, mew=0.8), 'Peak'),
+           (lambda x, yv: ov.plot([x], [yv], marker='o', ms=4, mfc='#F0E6CF', mec='#3A2D1B', mew=0.9), 'Community')]
+    for k, (sym, txt) in enumerate(KEY):
+        cxk = RX + (k % 2) * (RW / 2); cyk = y - (k // 2) * 0.27
+        sym(cxk + 0.2, cyk + 0.04); otext(cxk + 0.5, cyk, txt, CORM('Medium', 10.5), color=INK)
+
+    return y - ((len(KEY) + 1) // 2 - 1) * 0.27
+
+n_hab = len([1 for gid_, _ in json.load(open(D + 'proc/veg_groups.json')) if gid_ not in (13, 14, 8)]) + 1
+H_KEY = 0.4 + ((10 + 1) // 2 - 1) * 0.27 + 0.1; H_HAB = 0.38 + n_hab * 0.215
+free = (y - 0.05) - MY - H_KEY - H_HAB            # leftover height in the right column, spread evenly
+gap_ = max(free / 2, 0.2)
+y_key = y - gap_
+y_end = draw_key(y_key)
+y_hab = y_end - gap_ - 0.2
+y_end2 = draw_habitat(y_hab)
+print('right column bottom y =', round(y_end2, 2), '  map bottom y =', round(MY, 2))
 
 # ---- footer
 FY = 2.45

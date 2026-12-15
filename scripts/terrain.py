@@ -71,7 +71,7 @@ def tint_dry(z):
 
 # ----------------------------------------------------------------------------------------------
 # Habitat-based rendering (CALVEG broad assemblages -> colour, modulated by hillshade)
-VEG_COL={1:'#58703A',2:'#617C48',3:'#4E6C50',4:'#7C8E6E',5:'#8E9A52',6:'#B6B06B',7:'#9A8D5B',8:'#B6AE88',
+VEG_COL={1:'#476A30',2:'#628A47',3:'#3A5E4B',4:'#82A084',5:'#96AA4C',6:'#B6B06B',7:'#9A8D5B',8:'#B6AE88',
          9:'#D8C88F',10:'#A8BF79',11:'#C2BAAA',12:'#F4F5F2',13:'#CDBFAE',14:'#9DBBC4',15:'#CBC797'}
 def render_veg(z,veg,res=30.):
     from scipy.ndimage import distance_transform_edt
