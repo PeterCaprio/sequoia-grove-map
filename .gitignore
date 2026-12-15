@@ -1,6 +1,6 @@
 __pycache__/
 *.pyc
-data/proc/
+data/proc
 data/dem/
 data/nhd/
 data/gnis/
