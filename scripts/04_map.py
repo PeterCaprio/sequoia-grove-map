@@ -807,6 +807,7 @@ else:
         x0 = RX + (k_ % 2) * (colw + 0.35); yk = y - (k_ // 2) * ROWH
         ov.plot([x0 + 0.1], [yk + 0.03], marker='D', ms=6.2, mfc=RUST, mec=HALO, mew=1.0)
         otext(x0 + 0.27, yk, r_.Name, CORMI('SemiBold', 10.2), color=INK)
+        otext(x0 + colw, yk, f'{round(r_.emed * 3.28084, -1):,.0f} ft', CORM('Medium', 10), color=INK2, ha='right')
     y = y - ((len(trees) + 1) // 2) * ROWH - 0.3
 # altered groves: documented industrial logging, and fire that took >= 75 % basal area over >= 70 % of the grove (USFS RAVG, 2012-2024)
 FIRE_MIN = 50
