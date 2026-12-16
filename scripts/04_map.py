@@ -732,7 +732,7 @@ for ln_ in lines_:
 y = y - bh - 0.3
 # altered groves: documented industrial logging, and fire that took >= 75 % basal area over >= 70 % of the grove (USFS RAVG, 2012-2024)
 FIRE_MIN = 50
-LOGGED = [('Converse Basin', 'Logged 1890s–1910s'), ('Big Stump', 'Logged 1880s–1890s')]
+LOGGED = [('Converse Basin', 'Heavily logged 1890s–1910s'), ('Big Stump', 'Heavily logged 1880s–1890s'), ('Dillonwood', 'Heavily logged mid-1900s')]
 fire_ = sorted([f_ for f_ in json.load(open(D + 'fire_severity.json')) if f_['pct_class7'] >= FIRE_MIN], key=lambda f_: -f_['pct_class7'])
 ALT = LOGGED + [(f_['name'], f'Burned {f_["year"]} · {f_["pct_class7"]}%') for f_ in fire_]
 numof = dict(zip(g.Name, g.num))
@@ -746,7 +746,7 @@ for nm_, det_ in ALT:
     otext(RR, y, det_, CORM('Medium', 10), color=INK2, ha='right')
     y -= ROWH
 y -= 0.1
-blurb2 = f'Logged: industrial logging in the historical record. Burned: {FIRE_MIN}% or more of the grove lost 75% or more of its basal area in one fire (USFS RAVG, 2012–2024).'
+blurb2 = f'Heavily logged: most old growth removed by logging. Burned: severe fire, with 75% or more of tree basal area lost, across at least {FIRE_MIN}% of the grove.'
 lines2 = wrap(blurb2, lambda s_: CORM('Medium', s_), 10.5, RW - 0.3)
 bh2 = 0.27 + 0.178 * len(lines2) - 0.02
 ov.add_patch(Rectangle((RX, y - bh2), RW, bh2, fc=HALO, ec=INK, lw=0.7, alpha=0.55))
