@@ -731,7 +731,7 @@ for ln_ in lines_:
     otext(RX + 0.14, yy, ln_, CORM('Medium', 10.5), color=INK2); yy -= 0.178
 y = y - bh - 0.3
 # altered groves: documented industrial logging, and fire that took >= 75 % basal area over >= 70 % of the grove (USFS RAVG, 2012-2024)
-FIRE_MIN = 70
+FIRE_MIN = 50
 LOGGED = [('Converse Basin', 'Logged 1890s–1910s'), ('Big Stump', 'Logged 1880s–1890s')]
 fire_ = sorted([f_ for f_ in json.load(open(D + 'fire_severity.json')) if f_['pct_class7'] >= FIRE_MIN], key=lambda f_: -f_['pct_class7'])
 ALT = LOGGED + [(f_['name'], f'Burned {f_["year"]} · {f_["pct_class7"]}%') for f_ in fire_]
