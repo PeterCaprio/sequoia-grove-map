@@ -25,6 +25,7 @@ Large downloads are not committed. Put them under `data/` as the scripts expect.
 | Layer | Source |
 |---|---|
 | Groves and stoic trees | OGS Groves 2023 FeatureServer, layer 16 (compiled by the USFS Pacific Southwest Region, Sequoia & Kings Canyon NPs, BLM, Save the Redwoods League and UC; hosted by GreenInfo Network) |
+| Fire | USFS RAVG annual post-fire basal-area change mosaics, 2012–2024 (`scripts/07_fire.py`); share of each grove's area with 75–100 % basal-area loss |
 | Habitat | USFS Region 5 Existing Vegetation (CALVEG), South Sierra and Central Valley zones, from data.fs.usda.gov |
 | Elevation | SRTM 1-arc-second via AWS Terrain Tiles (about ±20 m) |
 | Hydrography | USGS NHD HU4 1803 and WBD (HUC-8) |

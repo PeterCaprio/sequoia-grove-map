@@ -255,7 +255,7 @@ def clear_of_labels(seg, pad=5):
         for q in placed:
             if q[0] - pad < px < q[2] + pad and q[1] - pad < py < q[3] + pad: return False
     return True
-def best_path(lines, need_m, margin_m=2500, maxang=62, avoid=True):
+def best_path(lines, need_m, margin_m=2500, maxang=62, avoid=True, nolake=False):
     geoms = []
     for ln in lines: geoms += list(ln.geoms) if ln.geom_type.startswith('Multi') else [ln]
     uu = unary_union(geoms); mg = uu if uu.geom_type == 'LineString' else linemerge(uu); parts = list(mg.geoms) if mg.geom_type == 'MultiLineString' else [mg]
@@ -280,17 +280,20 @@ def best_path(lines, need_m, margin_m=2500, maxang=62, avoid=True):
             d = np.diff(seg, axis=0); a = np.unwrap(np.arctan2(d[:, 1], d[:, 0]))
             turn = np.abs(np.diff(a)).sum() + np.ptp(a) * 2
             if abs(np.degrees(a).mean()) > maxang: continue
+            if nolake and LAKE_U.intersects(LineString(seg)): continue
             if avoid and not clear_of_labels(seg): continue
             if best is None or turn < best[0]: best = (turn, seg.copy())
     return None if best is None else best[1]
 fl2 = flow[flow.gnis_name.notna()]
+LAKE_U = unary_union([gm for gm in water[water.areasqkm > 0.5].geometry]).buffer(250)
 def river_label(name, size, track=0.0, off=0.07, color=WATER_T, must=False, maxang=62):
+    nolake = name == 'North Fork Kings River'
     sub = fl2[fl2.gnis_name == name]
     if not len(sub): return
     def attempt(lab, sz, **kw):
         f = CORMI('Medium', sz)
         w = (TextPath((0, 0), lab, prop=f).get_extents().width + track * (len(lab) - 1)) * INCH_M / 72.0
-        return best_path(list(sub.geometry), w * 1.06, maxang=maxang, **kw), f, lab
+        return best_path(list(sub.geometry), w * 1.06, maxang=maxang, nolake=nolake, **kw), f, lab
     seg, f, lab = attempt(name, size)
     if seg is None and not must:
         short = name.replace(' River', '').replace(' Creek', '')
@@ -347,6 +350,9 @@ for it in range(3):
                 k = cost_for(i, cand) + 0.25 * fac + 0.12 * abs(np.degrees(ang) - 45) / 180
                 if best is None or k < best[0]: best = (k, cand)
         if best is not None: pos[i] = best[1]
+BADGE_NUDGE_IN = {'Clough Cave': (0.05, 0.05)}            # badge moved up-right (inches) so the whole grove shows
+for i, r in g.iterrows():
+    if r.Name in BADGE_NUDGE_IN: pos[i] += np.array(BADGE_NUDGE_IN[r.Name]) * INCH_M
 g['bx'] = pos[:, 0]; g['by'] = pos[:, 1]
 for i, r in g.iterrows():
     if r.small:
@@ -395,13 +401,16 @@ def place_peaks(want_major):
     if t is None: continue                                   # no clear space: skip the peak rather than overprint
     ax.plot(pt.x, pt.y, marker='^', ms=6.2 if major else 5.2, mfc='#4A3A26', mec=HALO, mew=0.8, zorder=10)
     if ft is not None and ft >= 11000:                      # elevations only on the high peaks
-        bx = t.get_window_extent(REN); cx = ax.transData.inverted().transform(((bx.x0 + bx.x1) / 2, bx.y0))
-        t2 = ax.text(cx[0], cx[1] - inch2d(0.015), f'{ft:,} ft', fontproperties=CORMI('Medium', 9), color='#5A4A33', ha='center', va='top', zorder=12,
-                     path_effects=halo(2.2), clip_on=False)
-        b2 = bb_of(t2); others = placed[:n0] + placed[n0 + 2:]
-        if any(not (b2[2] < q[0] or b2[0] > q[2] or b2[3] < q[1] or b2[1] > q[3]) for q in others) or not in_map(b2): t2.remove()
-        else: placed.append(b2)
-
+        bx = t.get_window_extent(REN); mk = ax.transData.transform((pt.x, pt.y)); done = False
+        for above in (False, True):                         # under the name, else above it; never over the peak icon
+            yy = bx.y1 + 0.015 * DPI if above else bx.y0 - 0.015 * DPI
+            cx = ax.transData.inverted().transform(((bx.x0 + bx.x1) / 2, yy))
+            t2 = ax.text(cx[0], cx[1], f'{ft:,} ft', fontproperties=CORMI('Medium', 9), color='#5A4A33', ha='center', va='bottom' if above else 'top', zorder=12,
+                         path_effects=halo(2.2), clip_on=False)
+            b2 = bb_of(t2); others = placed[:n0] + placed[n0 + 2:]
+            hit_mk = not (b2[2] < mk[0] - 0.07 * DPI or b2[0] > mk[0] + 0.07 * DPI or b2[3] < mk[1] - 0.07 * DPI or b2[1] > mk[1] + 0.07 * DPI)
+            if hit_mk or not in_map(b2) or any(not (b2[2] < q[0] or b2[0] > q[2] or b2[3] < q[1] or b2[1] > q[3]) for q in others): t2.remove()
+            else: placed.append(b2); done = True; break
 
 place_peaks(True)
 
@@ -561,7 +570,7 @@ area_try([(-118.52, 36.97), (-118.45, 36.92), (-118.58, 36.88)], ['KINGS CANYON'
 area_try([(-118.49, 36.50), (-118.47, 36.44), (-118.50, 36.40), (-118.46, 36.56)], ['GREAT WESTERN DIVIDE'], CINZ('Medium', 10), TERR, rot=80, alpha=0.9)
 area_try([(-118.45, 36.385), (-118.40, 36.45), (-118.50, 36.33), (-118.42, 36.28)], ['SEQUOIA', 'NATIONAL PARK'], CINZ('SemiBold', 13.5), GREEN, nsp=2, must=True)
 area_try([(-118.95, 36.90), (-118.98, 36.94), (-118.90, 36.84), (-118.99, 36.82)], ['GIANT SEQUOIA', 'NATIONAL MONUMENT'], CINZ('Medium', 10), BROWN)
-area_try([(-118.80, 35.995), (-118.84, 36.07), (-118.78, 35.93), (-118.95, 36.12), (-118.70, 35.86)], ['GIANT SEQUOIA', 'NATIONAL MONUMENT'], CINZ('Medium', 10), BROWN)
+area_try([(-118.760, 35.946), (-118.775, 35.975), (-118.80, 36.00), (-118.84, 36.07), (-118.78, 35.93), (-118.95, 36.12), (-118.70, 35.86)], ['GIANT SEQUOIA', 'NATIONAL MONUMENT'], CINZ('Medium', 10), BROWN)
 area_try([(-118.33, 36.22), (-118.30, 36.17), (-118.36, 36.26)], ['GOLDEN TROUT', 'WILDERNESS'], CORMI('SemiBold', 12), WILD)
 area_try([(-118.36, 36.82), (-118.40, 36.78)], ['JOHN MUIR WILDERNESS'], CORMI('SemiBold', 12), WILD, rot=-28)
 area_try([(-118.98, 36.585), (-118.96, 36.60), (-118.99, 36.55)], ['JENNIE LAKES', 'WILDERNESS'], CORMI('SemiBold', 10), WILD)
@@ -584,7 +593,7 @@ for rn in fsl.assign(L=fsl.geometry.length).sort_values('L', ascending=False).na
 
 
 for nm, lab in [('Pine Flat Lake', 'Pine Flat Lake'), ('Lake Kaweah', 'Lake Kaweah'), ('Lake Success', 'Lake Success'), ('Courtright Reservoir', 'Courtright Res.'),
-                ('Wishon Reservoir', 'Wishon Res.'), ('Hume Lake', 'Hume Lake')]:
+                ('Wishon Reservoir', 'Wishon Reservoir'), ('Hume Lake', 'Hume Lake')]:
     s_ = water[water.gnis_name == nm].sort_values('areasqkm')
     if len(s_):
         c = s_.iloc[-1].geometry.representative_point()
@@ -721,6 +730,30 @@ yy = y - 0.27
 for ln_ in lines_:
     otext(RX + 0.14, yy, ln_, CORM('Medium', 10.5), color=INK2); yy -= 0.178
 y = y - bh - 0.3
+# altered groves: documented industrial logging, and fire that took >= 75 % basal area over >= 70 % of the grove (USFS RAVG, 2012-2024)
+FIRE_MIN = 70
+LOGGED = [('Converse Basin', 'Logged 1890s–1910s'), ('Big Stump', 'Logged 1880s–1890s')]
+fire_ = sorted([f_ for f_ in json.load(open(D + 'fire_severity.json')) if f_['pct_class7'] >= FIRE_MIN], key=lambda f_: -f_['pct_class7'])
+ALT = LOGGED + [(f_['name'], f'Burned {f_["year"]} · {f_["pct_class7"]}%') for f_ in fire_]
+numof = dict(zip(g.Name, g.num))
+otext(RX, y, 'ALTERED GROVES', CINZ('SemiBold', 10), color=RUST_D)
+ov.plot([RX, RR], [y - 0.06, y - 0.06], color=RUST, lw=0.5, alpha=.7)
+y -= ROWH + 0.02
+for nm_, det_ in ALT:
+    ov.add_patch(Circle((RX + 0.1, y + 0.03), 0.066, fc=HALO, ec=RUST_D, lw=0.7))
+    ov.text(RX + 0.1, y + 0.03 - 0.004, str(numof[nm_]), fontproperties=CINZ('SemiBold', 5.4), color=RUST_D, ha='center', va='center')
+    otext(RX + 0.26, y, nm_, CORM('SemiBold', 10), color=INK)
+    otext(RR, y, det_, CORM('Medium', 10), color=INK2, ha='right')
+    y -= ROWH
+y -= 0.1
+blurb2 = f'Logged: industrial logging in the historical record. Burned: {FIRE_MIN}% or more of the grove lost 75% or more of its basal area in one fire (USFS RAVG, 2012–2024).'
+lines2 = wrap(blurb2, lambda s_: CORM('Medium', s_), 10.5, RW - 0.3)
+bh2 = 0.27 + 0.178 * len(lines2) - 0.02
+ov.add_patch(Rectangle((RX, y - bh2), RW, bh2, fc=HALO, ec=INK, lw=0.7, alpha=0.55))
+yy = y - 0.27
+for ln_ in lines2:
+    otext(RX + 0.14, yy, ln_, CORM('Medium', 10.5), color=INK2); yy -= 0.178
+y = y - bh2 - 0.3
 def draw_habitat(y):
     # habitat key
     otext(RX, y, 'HABITAT', CINZ('Bold', 12), color=INK)
@@ -774,6 +807,7 @@ src = [('Groves & stoic trees', 'OGS Groves 2023 (92 groves + 4 stoic trees rang
        ('Habitat', 'USDA Forest Service Region 5 Existing Vegetation (CALVEG), South Sierra and Central Valley zones; regional dominance types grouped by dominant vegetation. Rock shown is CALVEG “Barren”.'),
        ('Terrain', 'USGS/NASA SRTM 1-arc-second elevation (AWS Terrain Tiles); multidirectional hillshade; elevations are surface heights, ±20 m.'),
        ('Farmland', 'California Department of Water Resources, 2023 Statewide Crop Mapping (final); crop classes shown as greens (crops, orchards, vineyards) and browns (idle and fallow).'),
+       ('Fire & logging', 'USDA Forest Service Rapid Assessment of Vegetation Condition after Wildfire (RAVG), annual basal-area change, 2012–2024; logging dates from published grove histories.'),
        ('Hydrography & names', 'USGS National Hydrography Dataset (HU4 1803) and Watershed Boundary Dataset (HUC-8 watersheds); USGS Geographic Names Information System.'),
        ('Roads', 'Caltrans State Highway Network; NPS Sequoia & Kings Canyon road centerlines; USFS Enterprise Data Warehouse National Forest System roads (paved arterial and collector roads).'),
        ('Public lands', 'National Park Service land-resources boundary data; USDA Forest Service Enterprise Data Warehouse (wilderness, Giant Sequoia National Monument).')]
