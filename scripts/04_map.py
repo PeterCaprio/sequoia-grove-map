@@ -171,8 +171,9 @@ ax.add_collection(PolyCollection(polys_, facecolors=fc_, edgecolors=ec_, linewid
 
 # --- roads (state routes, park roads, paved Forest Service roads)
 roads = gpd.read_file(D + 'roads.gpkg')
+if not P22: roads = roads[~roads.cls.isin(['county', 'local'])]      # fainter county / forest context roads are on the 22 x 28 edition
 ROAD_COL = '#6A5640'
-for cls, lw, a, casing in (('forest', 0.45, 0.75, 0.0), ('park', 0.95, 0.95, 1.0), ('state', 1.15, 1.0, 1.0)):
+for cls, lw, a, casing in (('local', 0.4, 0.5, 0.0), ('county', 0.8, 0.82, 0.6), ('forest', 0.45, 0.75, 0.0), ('park', 0.95, 0.95, 1.0), ('state', 1.15, 1.0, 1.0)):
     for geom in roads[roads.cls == cls].geometry:
         for ln in (geom.geoms if geom.geom_type.startswith('Multi') else [geom]):
             xy = np.array(ln.coords)
@@ -302,6 +303,10 @@ def river_label(name, size, track=0.0, off=0.07, color=WATER_T, must=False, maxa
         w = (TextPath((0, 0), lab, prop=f).get_extents().width + track * (len(lab) - 1)) * INCH_M / 72.0
         return best_path(list(sub.geometry), w * 1.06, maxang=maxang, nolake=nolake, **kw), f, lab
     seg, f, lab = attempt(name, size)
+    if seg is None and P22:
+        for sz_ in (size - 0.8, size - 1.6, size - 2.4):
+            seg, f, lab = attempt(name, sz_)
+            if seg is not None: break
     if seg is None and not must:
         short = name.replace(' River', '').replace(' Creek', '')
         alts = [(short, size), (short, size - 1.2)] + ([(' '.join(name.split()[:2]), size - 0.5)] if 'Fork' in name else [])
@@ -419,6 +424,7 @@ def place_peaks(want_major):
             if hit_mk or not in_map(b2) or any(not (b2[2] < q[0] or b2[0] > q[2] or b2[3] < q[1] or b2[1] > q[3]) for q in others): t2.remove()
             else: placed.append(b2); done = True; break
 
+if P22: river_label('Middle Fork Kaweah River', 10, 0.4, 0.06)       # placed ahead of the peaks so the full name fits
 place_peaks(True)
 
 # ---- grove name labels: every grove is named; labels sit beside the badge, or on a thin leader when the neighbourhood is crowded
@@ -485,6 +491,9 @@ unlabelled = []
 for _, r in items.sort_values(['tree', 'big', 'dens', 'Acres'], ascending=[False, False, False, False]).iterrows():
     base = 12.5 if r.big else 10.5
     sizes = [base, base - 1, base - 2, base - 3, 7.6] if base < 12 else [base, 11.5, 10.5, 9.5]
+    if P22:                                           # label size follows grove size; stoic trees smallest
+        base = 7.4 if r.tree else (12.5 if r.Acres >= 800 else 11 if r.Acres >= 250 else 9.6 if r.Acres >= 60 else 8.4 if r.Acres >= 15 else 7.6)
+        sizes = [base, base - 0.7, base - 1.4, max(base - 2.1, 6.4)] if base < 12 else [base, 11.5, 10.5, 9.5]
     done = None
     for sz in sizes:
         res = try_label(r, sz, 0.17 if sz > sizes[-1] and sz > base - 1.5 else 0.38)
@@ -501,6 +510,9 @@ for _, r in items.sort_values(['tree', 'big', 'dens', 'Acres'], ascending=[False
         if r.Name in ('Giant Forest', 'Atwell'): print('DBG', r.Name, r.bx, r.by, r.rad, in_map((0,0,1,1)))
         continue
     sz, (k, ctr, bx_, ls, p0, p1) = done
+    if P22 and r.Name in ('Nutmeg',):                  # sit directly above the badge, no leader
+        w_, h_ = text_size_px(r.Name, sz); C_ = np.array(ax.transData.transform((r.bx, r.by)))
+        ctr = C_ + np.array([0.0, r.rad + 3 * PXS + h_ / 2]); bx_ = (ctr[0] - w_ / 2, ctr[1] - h_ / 2, ctr[0] + w_ / 2, ctr[1] + h_ / 2); ls = None; p0 = p1 = None
     if r.Name in NUDGE_PX:
         dxy = np.array(NUDGE_PX[r.Name]) * PXS; ctr = ctr + dxy; bx_ = (bx_[0] + dxy[0], bx_[1] + dxy[1], bx_[2] + dxy[0], bx_[3] + dxy[1])
         if p1 is not None: p1 = p1 + dxy; ls = _LS([tuple(p0), tuple(p1)])
@@ -552,6 +564,7 @@ def road_label(name, size=8.6):
     f = CORM('SemiBold', size)
     w = (TextPath((0, 0), name, prop=f).get_extents().width + 0.4 * (len(name) - 1)) * INCH_M / 72.0
     seg = best_path(list(sub.geometry), w * 1.1, maxang=70)
+    if os.environ.get('DBGROAD'): print('road', name, 'w_m', round(w), 'seg', None if seg is None else len(seg))
     if seg is None: return
     out = text_on_path(seg, name, f, '#3F3226', off_in=0.0, halo_w=2.2, track=0.4, z=11.5)
     if out:
@@ -591,9 +604,10 @@ for nm, sz, tr, off in [('Kings River', 15, 4.5, 0.09), ('Kaweah River', 14, 4.0
                         ('Little Kern River', 10, 0.4, 0.06), ('South Fork Kern River', 11, 0.6, 0.07), ('Dinkey Creek', 10, 0.4, 0.06),
                         ('Deer Creek', 10, 0.4, 0.06), ('White River', 10, 0.4, 0.06), ('Bubbs Creek', 9.5, 0.3, 0.06), ('Roaring River', 9.5, 0.3, 0.06),
                         ('Kern-Kaweah River', 9.5, 0.3, 0.06), ('Mill Creek', 9.5, 0.3, 0.06), ('North Fork Tule River', 9.5, 0.3, 0.06), ('Big Creek', 9.5, 0.3, 0.06)]:
+    if P22 and nm == 'Middle Fork Kaweah River': continue
     river_label(nm, sz, tr, off, must=nm in T1, maxang=89 if nm in ('Kern River', 'South Fork Kern River', 'Little Kern River') else 62)
 # road names go in after the rivers so the river names keep their best stretches
-for rn in ['CA 198', 'CA 180', 'CA 190', 'CA 245', 'CA 65', 'CA 63', 'CA 168', 'CA 155', 'Generals Highway', 'Mineral King Road', 'Kings Canyon Road']:
+for rn in ['CA 198', 'CA 180', 'CA 190', 'CA 245', 'CA 65', 'CA 63', 'CA 168', 'CA 155'] + ([] if P22 else ['Generals Highway']) + ['Mineral King Road', 'Kings Canyon Road']:
     road_label(rn, 9.2 if rn.startswith('CA') else 8.8)
 fsl = roads[roads.cls == 'forest']; fsl = fsl[fsl.name.str.contains(r'\b(?:Road|Rd|Hwy|Highway|Lodge)\b', regex=True)]
 for rn in fsl.assign(L=fsl.geometry.length).sort_values('L', ascending=False).name.head(6): road_label(rn, 8.0)
@@ -757,7 +771,7 @@ else:
         for kind, r_, extra in part:
             if kind == 'h':
                 if yy < yt: yy -= 0.06
-                otext(x0, yy, r_, CINZ('SemiBold', 8.6), color=RUST_D); otext(x0 + colw, yy, f'{extra:,.0f} ac', CORMI('Medium', 9.5), color=INK2, ha='right')
+                otext(x0, yy, r_, CINZ('SemiBold', 8.6), color=RUST_D); otext(x0 + colw, yy, f'{extra:,.0f} acres', CORMI('Medium', 9.5), color=INK2, ha='right')
                 ov.plot([x0, x0 + colw], [yy - 0.06, yy - 0.06], color=RUST, lw=0.5, alpha=.7); yy -= ROWH + 0.03
             else:
                 ov.add_patch(Circle((x0 + 0.1, yy + 0.03), 0.07, fc=HALO, ec=RUST_D, lw=0.7))
@@ -767,13 +781,10 @@ else:
         ends.append(yy)
     y = min(ends) - 0.14
     # histogram: acres by grove, in grove-number order
-    otext(RX, y, 'ACRES BY GROVE', CINZ('SemiBold', 10), color=RUST_D)
-    otext(RR, y, 'groves 1–83 in numbered order; acres labelled above 900', CORMI('Medium', 10), color=INK2, ha='right')
-    ov.plot([RX, RR], [y - 0.06, y - 0.06], color=RUST, lw=0.5, alpha=.7)
-    HB = 0.92; base = y - 0.14 - 1.22; bw_ = RW / len(g)
+    HB = 0.92; base = y - 0.02 - 1.22; bw_ = RW / len(g)
     for gv in (1000, 2000):
         ov.plot([RX, RR], [base + HB * gv / g.Acres.max()] * 2, color=INK2, lw=0.35, alpha=0.45, ls=(0, (2, 2)))
-        otext(RR, base + HB * gv / g.Acres.max() + 0.02, f'{gv:,} ac', CORMI('Medium', 8), color=INK2, ha='right')
+        otext(RR, base + HB * gv / g.Acres.max() + 0.02, f'{gv:,} acres', CORMI('Medium', 8), color=INK2, ha='right')
     for _, r_ in g.iterrows():
         xb = RX + (r_.num - 0.5) * bw_; hb = max(HB * r_.Acres / g.Acres.max(), 0.012)
         ov.add_patch(Rectangle((xb - bw_ * 0.36, base), bw_ * 0.72, hb, fc=RUST, ec='none', alpha=0.92))
@@ -870,7 +881,7 @@ src = [('Groves & stoic trees', 'OGS Groves 2023 (92 groves + 4 stoic trees rang
        ('Farmland', 'California Department of Water Resources, 2023 Statewide Crop Mapping (final); crop classes shown as greens (crops, orchards, vineyards) and browns (idle and fallow).'),
        ('Fire & logging', 'USDA Forest Service Rapid Assessment of Vegetation Condition after Wildfire (RAVG), annual basal-area change, 2012–2024; logging dates from published grove histories.'),
        ('Hydrography & names', 'USGS National Hydrography Dataset (HU4 1803) and Watershed Boundary Dataset (HUC-8 watersheds); USGS Geographic Names Information System.'),
-       ('Roads', 'Caltrans State Highway Network; NPS Sequoia & Kings Canyon road centerlines; USFS Enterprise Data Warehouse National Forest System roads (paved arterial and collector roads).'),
+       ('Roads', 'Caltrans State Highway Network' + (' and Public Road Functional Classification (county roads)' if P22 else '') + '; NPS Sequoia & Kings Canyon road centerlines; USFS Enterprise Data Warehouse National Forest System roads' + (' (paved arterial and collector roads labelled; other roads in sequoia country shown faintly).' if P22 else ' (paved arterial and collector roads).')),
        ('Public lands', 'National Park Service land-resources boundary data; USDA Forest Service Enterprise Data Warehouse (wilderness, Giant Sequoia National Monument).')]
 if P22:
     ys = y_end2 - 0.42

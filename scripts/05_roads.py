@@ -26,6 +26,18 @@ fs = gpd.read_file(RAW + 'usfs_roads.geojson')
 fs = fs[fs.functional_class.fillna('').str[0].isin(['A', 'C']) & fs.surface_type.fillna('').str.split(' ').str[0].isin(['BST', 'AC', 'P', 'PCC']) & fs.name.notna()]
 fs['nm'] = fs.name.str.title()
 add(fs, 'forest', 'nm')
+# fainter context roads where they meet sequoia country: county collectors/arterials (Caltrans CRS functional class 3-6) and every other
+# National Forest System road, within reach of the groves or the monument
+gv = gpd.read_file(D + 'proc/groves.gpkg').to_crs(CRS).geometry.union_all()
+mon = gpd.read_file(D + 'ctx/onda.geojson').to_crs(CRS).geometry.union_all()
+near_c = unary_union([gv.buffer(12000), mon]); near_f = gv.buffer(4000)
+cty = gpd.read_file(RAW + 'crs_fc.geojson'); cty = cty[~cty.RouteID.str.startswith('SHS_') & ~cty.RouteID.str.contains('UNNAMED')]
+cty['nm'] = cty.RouteID.str.replace(r'^[A-Z]+_[A-Z]+_', '', regex=True).str.replace(r'_[PS]$', '', regex=True).str.title()
+cty = cty.to_crs(CRS); cty = cty[cty.geometry.intersects(near_c)]
+add(cty, 'county', 'nm')
+fa = gpd.read_file(RAW + 'usfs_roads.geojson').to_crs(CRS)
+fa = fa[fa.geometry.intersects(near_f)].copy(); fa['nm'] = fa.name.fillna('').str.title()
+add(fa, 'local', 'nm')
 out = gpd.GeoDataFrame(rows, crs=CRS)
 out.to_file(D + 'roads.gpkg', driver='GPKG')
 print(out.groupby('cls').size(), out.geometry.length.sum() / 1000, 'km')
