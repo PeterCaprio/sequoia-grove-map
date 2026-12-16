@@ -48,11 +48,18 @@ T_FWD = Transformer.from_crs(4326, CRS, always_xy=True)
 def ll2xy(lon, lat): return T_FWD.transform(lon, lat)
 def inframe(x, y, m=1200): return X0 + m < x < X1 - m and Y0 + m < y < Y1 - m
 
-PW, PH = 24.0, 36.0
-MH = 28.2; MW = MH * W_M / H_M
-MX = 1.25; MTOP = 31.4; MY = MTOP - MH
-INCH_M = W_M / MW
-RX = MX + MW + 0.62; RR = PW - 0.95          # right column x-range
+P22 = os.environ.get('PROFILE') == '22x28'                  # 22 x 28 in sheet: same map extent, slimmer right column
+if P22:
+    PW, PH = 22.0, 28.0; TK = 0.78; FS = 0.8
+    MH = 22.7; MW = MH * W_M / H_M; MX = 0.95; MTOP = PH - 3.75; MY = MTOP - MH
+    INCH_M = W_M / MW
+    RX = MX + MW + 0.5; RR = PW - 0.95
+else:
+    PW, PH = 24.0, 36.0; TK = 1.0; FS = 1.0
+    MH = 28.2; MW = MH * W_M / H_M
+    MX = 1.25; MTOP = 31.4; MY = MTOP - MH
+    INCH_M = W_M / MW
+    RX = MX + MW + 0.62; RR = PW - 0.95          # right column x-range
 RW = RR - RX
 
 # ------------------------------------------------------------------ groves
@@ -350,7 +357,7 @@ for it in range(3):
                 k = cost_for(i, cand) + 0.25 * fac + 0.12 * abs(np.degrees(ang) - 45) / 180
                 if best is None or k < best[0]: best = (k, cand)
         if best is not None: pos[i] = best[1]
-BADGE_NUDGE_IN = {'Clough Cave': (0.05, 0.05)}            # badge moved up-right (inches) so the whole grove shows
+BADGE_NUDGE_IN = {'Clough Cave': (0.03, 0.03) if P22 else (0.05, 0.05)}            # badge moved up-right (inches) so the whole grove shows
 for i, r in g.iterrows():
     if r.Name in BADGE_NUDGE_IN: pos[i] += np.array(BADGE_NUDGE_IN[r.Name]) * INCH_M
 g['bx'] = pos[:, 0]; g['by'] = pos[:, 1]
@@ -486,7 +493,7 @@ for _, r in items.sort_values(['tree', 'big', 'dens', 'Acres'], ascending=[False
         res = try_label(r, sizes[-1], 1.25)
         if res: done = (sizes[-1], res)
         else:
-            for sz2 in (7.2, 6.8):
+            for sz2 in (7.2, 6.8, 6.4, 6.0):
                 res = try_label(r, sz2, 2.0)
                 if res: done = (sz2, res); break
     if not done:
@@ -661,17 +668,18 @@ ov.add_patch(Rectangle((0.45, 0.45), PW - 0.9, PH - 0.9, fc='none', ec=INK, lw=2
 ov.add_patch(Rectangle((0.62, 0.62), PW - 1.24, PH - 1.24, fc='none', ec=INK, lw=0.7))
 
 cx = PW / 2
-otext(cx, 34.28, spaced('GIANT SEQUOIA GROVES', ' '), CINZ('Bold', 64), color=INK, ha='center')
-otext(cx, 33.34, 'of the Southern Sierra Nevada', CORMI('Medium', 46), color=RUST_D, ha='center')
-ov.plot([cx - 4.6, cx - 0.35], [32.8, 32.8], color=INK, lw=0.9); ov.plot([cx + 0.35, cx + 4.6], [32.8, 32.8], color=INK, lw=0.9)
-ov.add_patch(MPoly([[cx, 32.88], [cx + .13, 32.8], [cx, 32.72], [cx - .13, 32.8]], closed=True, fc=RUST, ec=RUST, lw=0.5))
-otext(cx, 32.33, 'Western slope, Kings River to Deer Creek  ·  Sequoiadendron giganteum  ·  Fresno, Tulare & Kern Counties, California', CORM('Medium', 19.5), color=INK2, ha='center')
-otext(cx, 31.98, f'{NGR} groves  ·  {TOTAL_AC:,.0f} acres', CORMI('Medium', 16.5), color=RUST_D, ha='center')
+TY = lambda yy: PH - (36 - yy) * TK
+otext(cx, TY(34.28), spaced('GIANT SEQUOIA GROVES', ' '), CINZ('Bold', 64 * FS), color=INK, ha='center')
+otext(cx, TY(33.34), 'of the Southern Sierra Nevada', CORMI('Medium', 46 * FS), color=RUST_D, ha='center')
+ov.plot([cx - 4.6 * FS, cx - 0.35], [TY(32.8)] * 2, color=INK, lw=0.9); ov.plot([cx + 0.35, cx + 4.6 * FS], [TY(32.8)] * 2, color=INK, lw=0.9)
+ov.add_patch(MPoly([[cx, TY(32.88)], [cx + .13, TY(32.8)], [cx, TY(32.72)], [cx - .13, TY(32.8)]], closed=True, fc=RUST, ec=RUST, lw=0.5))
+otext(cx, TY(32.33), 'Western slope, Kings River to Deer Creek  ·  Sequoiadendron giganteum  ·  Fresno, Tulare & Kern Counties, California', CORM('Medium', 19.5 * FS), color=INK2, ha='center')
+otext(cx, TY(31.98), f'{NGR} groves  ·  {TOTAL_AC:,.0f} acres', CORMI('Medium', 16.5 * FS), color=RUST_D, ha='center')
 def bignum(x, y, num, label):
     otext(x, y, num, PLAY(40), color=RUST_D, ha='center'); otext(x, y - 0.38, label, CORMI('Medium', 16), color=INK2, ha='center')
 
 # ---- locator inset
-lx0, ly0, lw_, lh_ = 20.0, 32.55, 1.85, 2.45
+lx0, ly0, lw_, lh_ = (PW - 0.95 - 1.5 - 0.35, PH - 2.7, 1.5, 1.96) if P22 else (20.0, 32.55, 1.85, 2.45)
 caU = ca.to_crs(3310); cb = caU.total_bounds; sc = min(lw_ / (cb[2] - cb[0]), lh_ / (cb[3] - cb[1]))
 ox = lx0 + (lw_ - (cb[2] - cb[0]) * sc) / 2; oy = ly0 + (lh_ - (cb[3] - cb[1]) * sc) / 2
 for geom in caU.geometry:
@@ -681,55 +689,91 @@ fb = gpd.GeoSeries([FRAME], crs=CRS).to_crs(3310).total_bounds
 ov.add_patch(Rectangle(((fb[0] - cb[0]) * sc + ox, (fb[1] - cb[1]) * sc + oy), (fb[2] - fb[0]) * sc, (fb[3] - fb[1]) * sc, fc=RUST, ec=RUST_D, lw=0.9, alpha=0.85))
 otext(lx0 + lw_ / 2 - 0.05, ly0 - 0.2, 'CALIFORNIA', CINZ('Medium', 9), color=INK2, ha='center')
 
-# ---- right column: groves legend
-ROWH = 0.178
-y = MTOP - 0.02
-otext(RX, y - 0.12, 'GROVES', CINZ('Bold', 24), color=INK)
-for ln_, dy in zip(wrap('Numbered north to south within each river watershed. Bars show acreage; elevation is mean surface height (SRTM 1″).', lambda s_: CORMI('Medium', s_), 11.5, RW), (0.0, 0.2, 0.4)):
-    otext(RX, y - 0.42 - dy, ln_, CORMI('Medium', 11.5), color=INK2)
-y -= 1.05
-ov.plot([RX, RR], [y, y], color=INK, lw=1.0)
-BAR0, BARW = 2.0, 1.75; ACX = RX + BAR0 + BARW + 0.45
-otext(ACX, y - 0.17, 'ACRES', CINZ('Medium', 7.5), color=INK2, ha='right'); otext(RR, y - 0.17, 'MEAN ELEV.', CINZ('Medium', 7.5), color=INK2, ha='right')
-y -= 0.38
-for b in ORDER:
-    sub = g[g.basin == b]
-    otext(RX, y, (b + ' watershed').upper(), CINZ('SemiBold', 10), color=RUST_D)
-    otext(RR, y, f'{len(sub)} groves · {sub.Acres.sum():,.0f} ac', CORMI('Medium', 10.5), color=INK2, ha='right')
+if not P22:
+    # ---- right column: groves legend
+    ROWH = 0.178
+    y = MTOP - 0.02
+    otext(RX, y - 0.12, 'GROVES', CINZ('Bold', 24), color=INK)
+    for ln_, dy in zip(wrap('Numbered north to south within each river watershed. Bars show acreage; elevation is mean surface height (SRTM 1″).', lambda s_: CORMI('Medium', s_), 11.5, RW), (0.0, 0.2, 0.4)):
+        otext(RX, y - 0.42 - dy, ln_, CORMI('Medium', 11.5), color=INK2)
+    y -= 1.05
+    ov.plot([RX, RR], [y, y], color=INK, lw=1.0)
+    BAR0, BARW = 2.0, 1.75; ACX = RX + BAR0 + BARW + 0.45
+    otext(ACX, y - 0.17, 'ACRES', CINZ('Medium', 7.5), color=INK2, ha='right'); otext(RR, y - 0.17, 'MEAN ELEV.', CINZ('Medium', 7.5), color=INK2, ha='right')
+    y -= 0.38
+    for b in ORDER:
+        sub = g[g.basin == b]
+        otext(RX, y, (b + ' watershed').upper(), CINZ('SemiBold', 10), color=RUST_D)
+        otext(RR, y, f'{len(sub)} groves · {sub.Acres.sum():,.0f} ac', CORMI('Medium', 10.5), color=INK2, ha='right')
+        ov.plot([RX, RR], [y - 0.06, y - 0.06], color=RUST, lw=0.5, alpha=.7)
+        y -= ROWH + 0.02
+        for _, r in sub.iterrows():
+            ov.add_patch(Circle((RX + 0.1, y + 0.03), 0.066, fc=HALO, ec=RUST_D, lw=0.7))
+            ov.text(RX + 0.1, y + 0.03 - 0.004, str(r.num), fontproperties=CINZ('SemiBold', 5.4), color=RUST_D, ha='center', va='center')
+            otext(RX + 0.26, y, r.Name, CORM('SemiBold', 10), color=INK)
+            ov.add_patch(Rectangle((RX + BAR0, y - 0.005), max(BARW * r.Acres / g.Acres.max(), 0.015), 0.085, fc=RUST, ec='none', alpha=0.92))
+            otext(ACX, y, f'{r.Acres:,.0f}' if r.Acres >= 1 else f'{r.Acres:.1f}', CORM('SemiBold', 10), color=INK, ha='right')
+            otext(RR, y, f'{r.emean_ft:,.0f} ft', CORM('Medium', 10), color=INK2, ha='right')
+            y -= ROWH
+        y -= 0.07
+    # isolated trees
+    otext(RX, y, 'STOIC TREES', CINZ('SemiBold', 10), color=RUST_D)
+    otext(RR, y, f'{NTR} trees · {trees.Acres.sum():.1f} ac', CORMI('Medium', 10.5), color=INK2, ha='right')
     ov.plot([RX, RR], [y - 0.06, y - 0.06], color=RUST, lw=0.5, alpha=.7)
     y -= ROWH + 0.02
-    for _, r in sub.iterrows():
-        ov.add_patch(Circle((RX + 0.1, y + 0.03), 0.066, fc=HALO, ec=RUST_D, lw=0.7))
-        ov.text(RX + 0.1, y + 0.03 - 0.004, str(r.num), fontproperties=CINZ('SemiBold', 5.4), color=RUST_D, ha='center', va='center')
-        otext(RX + 0.26, y, r.Name, CORM('SemiBold', 10), color=INK)
-        ov.add_patch(Rectangle((RX + BAR0, y - 0.005), max(BARW * r.Acres / g.Acres.max(), 0.015), 0.085, fc=RUST, ec='none', alpha=0.92))
-        otext(ACX, y, f'{r.Acres:,.0f}' if r.Acres >= 1 else f'{r.Acres:.1f}', CORM('SemiBold', 10), color=INK, ha='right')
+    for _, r in trees.iterrows():
+        ov.plot([RX + 0.1], [y + 0.03], marker='D', ms=6.2, mfc=RUST, mec=HALO, mew=1.0)
+        otext(RX + 0.26, y, r.Name, CORMI('SemiBold', 10), color=INK)
+        otext(ACX, y, f'{r.Acres:.2f}', CORM('SemiBold', 10), color=INK, ha='right')
         otext(RR, y, f'{r.emean_ft:,.0f} ft', CORM('Medium', 10), color=INK2, ha='right')
         y -= ROWH
-    y -= 0.07
-# isolated trees
-otext(RX, y, 'STOIC TREES', CINZ('SemiBold', 10), color=RUST_D)
-otext(RR, y, f'{NTR} trees · {trees.Acres.sum():.1f} ac', CORMI('Medium', 10.5), color=INK2, ha='right')
-ov.plot([RX, RR], [y - 0.06, y - 0.06], color=RUST, lw=0.5, alpha=.7)
-y -= ROWH + 0.02
-for _, r in trees.iterrows():
-    ov.plot([RX + 0.1], [y + 0.03], marker='D', ms=6.2, mfc=RUST, mec=HALO, mew=1.0)
-    otext(RX + 0.26, y, r.Name, CORMI('SemiBold', 10), color=INK)
-    otext(ACX, y, f'{r.Acres:.2f}', CORM('SemiBold', 10), color=INK, ha='right')
-    otext(RR, y, f'{r.emean_ft:,.0f} ft', CORM('Medium', 10), color=INK2, ha='right')
-    y -= ROWH
-SL = 1.87
-y -= 0.14
-# blurb
-blurb = ('Single giant sequoias standing apart from any grove, listed separately in the 2023 inventory. '
-         'Each is marked with a diamond, is not numbered, and is not counted in the grove totals or acreage.')
-lines_ = wrap(blurb, lambda s_: CORM('Medium', s_), 10.5, RW - 0.3)
-bh = 0.27 + 0.178 * len(lines_) - 0.02
-ov.add_patch(Rectangle((RX, y - bh), RW, bh, fc=HALO, ec=INK, lw=0.7, alpha=0.55))
-yy = y - 0.27
-for ln_ in lines_:
-    otext(RX + 0.14, yy, ln_, CORM('Medium', 10.5), color=INK2); yy -= 0.178
-y = y - bh - 0.3
+    SL = 1.87
+    y -= 0.14
+    # blurb
+    blurb = ('Single giant sequoias standing apart from any grove, listed separately in the 2023 inventory. '
+             'Each is marked with a diamond, is not numbered, and is not counted in the grove totals or acreage.')
+    lines_ = wrap(blurb, lambda s_: CORM('Medium', s_), 10.5, RW - 0.3)
+    bh = 0.27 + 0.178 * len(lines_) - 0.02
+    ov.add_patch(Rectangle((RX, y - bh), RW, bh, fc=HALO, ec=INK, lw=0.7, alpha=0.55))
+    yy = y - 0.27
+    for ln_ in lines_:
+        otext(RX + 0.14, yy, ln_, CORM('Medium', 10.5), color=INK2); yy -= 0.178
+    y = y - bh - 0.3
+
+else:
+    ROWH = 0.19; y = MTOP - 0.02
+    otext(RX, y - 0.1, 'GROVES', CINZ('Bold', 20), color=INK)
+    otext(RX, y - 0.42, 'Numbered north to south within each river watershed; acres shown.', CORMI('Medium', 10.5), color=INK2)
+    y -= 0.62; ov.plot([RX, RR], [y, y], color=INK, lw=1.0); y -= 0.3
+    rows = []
+    for b_ in ORDER:
+        sub_ = g[g.basin == b_]; rows.append(('h', b_.upper(), sub_.Acres.sum()))
+        rows += [('g', r_, None) for _, r_ in sub_.iterrows()]
+    half = (len(rows) + 1) // 2
+    while rows[half - 1][0] == 'h': half += 1
+    colw = (RW - 0.35) / 2; yt = y; ends = []
+    for ci, part in enumerate((rows[:half], rows[half:])):
+        x0 = RX + ci * (colw + 0.35); yy = yt
+        for kind, r_, extra in part:
+            if kind == 'h':
+                if yy < yt: yy -= 0.06
+                otext(x0, yy, r_, CINZ('SemiBold', 8.6), color=RUST_D); otext(x0 + colw, yy, f'{extra:,.0f} ac', CORMI('Medium', 9.5), color=INK2, ha='right')
+                ov.plot([x0, x0 + colw], [yy - 0.06, yy - 0.06], color=RUST, lw=0.5, alpha=.7); yy -= ROWH + 0.03
+            else:
+                ov.add_patch(Circle((x0 + 0.1, yy + 0.03), 0.07, fc=HALO, ec=RUST_D, lw=0.7))
+                ov.text(x0 + 0.1, yy + 0.03 - 0.004, str(r_.num), fontproperties=CINZ('SemiBold', 5.6), color=RUST_D, ha='center', va='center')
+                otext(x0 + 0.27, yy, r_.Name, CORM('SemiBold', 10.2), color=INK)
+                otext(x0 + colw, yy, f'{r_.Acres:,.0f}' if r_.Acres >= 1 else f'{r_.Acres:.1f}', CORM('SemiBold', 10.2), color=INK, ha='right'); yy -= ROWH
+        ends.append(yy)
+    y = min(ends) - 0.12
+    otext(RX, y, 'STOIC TREES', CINZ('SemiBold', 10), color=RUST_D)
+    otext(RR, y, 'single giants outside any grove; not numbered or counted in totals', CORMI('Medium', 10), color=INK2, ha='right')
+    ov.plot([RX, RR], [y - 0.06, y - 0.06], color=RUST, lw=0.5, alpha=.7); y -= ROWH + 0.04
+    for k_, (_, r_) in enumerate(trees.iterrows()):
+        x0 = RX + (k_ % 2) * (colw + 0.35); yk = y - (k_ // 2) * ROWH
+        ov.plot([x0 + 0.1], [yk + 0.03], marker='D', ms=6.2, mfc=RUST, mec=HALO, mew=1.0)
+        otext(x0 + 0.27, yk, r_.Name, CORMI('SemiBold', 10.2), color=INK)
+    y = y - ((len(trees) + 1) // 2) * ROWH - 0.3
 # altered groves: documented industrial logging, and fire that took >= 75 % basal area over >= 70 % of the grove (USFS RAVG, 2012-2024)
 FIRE_MIN = 50
 LOGGED = [('Converse Basin', 'Heavily logged 1890s–1910s'), ('Big Stump', 'Heavily logged 1880s–1890s'), ('Dillonwood', 'Heavily logged mid-1900s')]
@@ -760,13 +804,13 @@ def draw_habitat(y):
     ov.plot([RX, RR], [y - 0.1, y - 0.1], color=INK, lw=0.8)
     y -= 0.38
     gl = json.load(open(D + 'proc/veg_groups.json'))
-    for gid, lab in gl:
-        if gid in (13, 14, 8): continue
-        ov.add_patch(Rectangle((RX, y - 0.035), 0.32, 0.15, fc=terrain.VEG_COL[gid], ec=INK2, lw=0.4))
-        otext(RX + 0.46, y, lab, CORM('Medium', 10.5), color=INK); y -= 0.215
-    ov.add_patch(Rectangle((RX, y - 0.035), 0.32, 0.15, fc=terrain.VEG_COL[8], ec=INK2, lw=0.4))
-    otext(RX + 0.46, y, 'Sagebrush & desert scrub', CORM('Medium', 10.5), color=INK); y -= 0.215
-    return y
+    items_ = [(terrain.VEG_COL[gid], lab) for gid, lab in gl if gid not in (13, 14, 8)] + [(terrain.VEG_COL[8], 'Sagebrush & desert scrub')]
+    ncol = 2 if P22 else 1; per = (len(items_) + ncol - 1) // ncol
+    for k_, (col_, lab) in enumerate(items_):
+        x0 = RX + (k_ // per) * (RW / 2); yk = y - (k_ % per) * 0.215
+        ov.add_patch(Rectangle((x0, yk - 0.035), 0.32, 0.15, fc=col_, ec=INK2, lw=0.4))
+        otext(x0 + 0.46, yk, lab, CORM('Medium', 10.5), color=INK)
+    return y - per * 0.215
 
 def draw_key(y):
     # symbol key (two columns)
@@ -791,8 +835,9 @@ def draw_key(y):
     return y - ((len(KEY) + 1) // 2 - 1) * 0.27
 
 n_hab = len([1 for gid_, _ in json.load(open(D + 'proc/veg_groups.json')) if gid_ not in (13, 14, 8)]) + 1
-H_KEY = 0.4 + ((11 + 1) // 2 - 1) * 0.27 + 0.1; H_HAB = 0.38 + n_hab * 0.215
-free = (y - 0.05) - MY - H_KEY - H_HAB            # leftover height in the right column, spread evenly
+H_KEY = 0.4 + ((11 + 1) // 2 - 1) * 0.27 + 0.1; H_HAB = 0.38 + (((n_hab + 1) // 2) if P22 else n_hab) * 0.215
+H_SRC = 3.0 if P22 else 0.0
+free = (y - 0.05) - MY - H_SRC - H_KEY - H_HAB            # leftover height in the right column, spread evenly
 gap_ = max(free / 2, 0.2)
 y_key = y - gap_
 y_end = draw_key(y_key)
@@ -801,8 +846,6 @@ y_end2 = draw_habitat(y_hab)
 print('right column bottom y =', round(y_end2, 2), '  map bottom y =', round(MY, 2))
 
 # ---- footer
-FY = 2.45
-ov.plot([MX, RR], [FY + 0.26, FY + 0.26], color=INK, lw=0.7)
 src = [('Groves & stoic trees', 'OGS Groves 2023 (92 groves + 4 stoic trees range-wide), compiled by the USDA Forest Service Pacific Southwest Region Mapping & Remote Sensing Team, Sequoia & Kings Canyon NPs, BLM, Save the Redwoods League and UC; hosted by GreenInfo Network. Groves north of Nelder are off this map.'),
        ('Habitat', 'USDA Forest Service Region 5 Existing Vegetation (CALVEG), South Sierra and Central Valley zones; regional dominance types grouped by dominant vegetation. Rock shown is CALVEG “Barren”.'),
        ('Terrain', 'USGS/NASA SRTM 1-arc-second elevation (AWS Terrain Tiles); multidirectional hillshade; elevations are surface heights, ±20 m.'),
@@ -811,13 +854,30 @@ src = [('Groves & stoic trees', 'OGS Groves 2023 (92 groves + 4 stoic trees rang
        ('Hydrography & names', 'USGS National Hydrography Dataset (HU4 1803) and Watershed Boundary Dataset (HUC-8 watersheds); USGS Geographic Names Information System.'),
        ('Roads', 'Caltrans State Highway Network; NPS Sequoia & Kings Canyon road centerlines; USFS Enterprise Data Warehouse National Forest System roads (paved arterial and collector roads).'),
        ('Public lands', 'National Park Service land-resources boundary data; USDA Forest Service Enterprise Data Warehouse (wilderness, Giant Sequoia National Monument).')]
-for k, (a, b) in enumerate(src):
-    otext(MX, FY - k * 0.2, a + ':', CORM('Bold', 9.5), color=INK)
-    wl = wrap(b, lambda s_: CORM('Medium', s_), 9.5, RR - MX - 2.15)
-    otext(MX + 2.1, FY - k * 0.2, wl[0] + ('…' if len(wl) > 1 and False else ''), CORM('Medium', 9.5), color=INK2)
-    if len(wl) > 1:
-        # second line (rare) shifts remaining rows: handled by short sources above
-        otext(MX + 2.1, FY - k * 0.2 - 0.15, wl[1], CORM('Medium', 9.5), color=INK2)
-otext(RR, 1.02, 'Projection: UTM Zone 11N (NAD83)  ·  Hillshade az 315°  ·  Map by Peter Caprio  ·  Generated with Claude Code', CORMI('Medium', 10), color=INK2, ha='right')
+if P22:
+    ys = y_end2 - 0.42
+    otext(RX, ys, 'SOURCES', CINZ('Bold', 10), color=INK); ov.plot([RX, RR], [ys - 0.08, ys - 0.08], color=INK, lw=0.8); ys -= 0.3
+    for a_, b_ in src:
+        wl_ = wrap(a_ + ': ' + b_, lambda s_: CORM('Medium', s_), 8.4, RW)
+        for li, ln_ in enumerate(wl_):
+            if li == 0:
+                t0 = otext(RX, ys, a_ + ':', CORM('Bold', 8.4), color=INK); w0 = TextPath((0, 0), a_ + ': ', prop=CORM('Bold', 8.4)).get_extents().width / 72.0
+                otext(RX + w0 + 0.03, ys, ln_[len(a_) + 2:], CORM('Medium', 8.4), color=INK2)
+            else: otext(RX, ys, ln_, CORM('Medium', 8.4), color=INK2)
+            ys -= 0.143
+        ys -= 0.035
+    print('sources bottom y =', round(ys, 2), ' map bottom y =', round(MY, 2))
+    otext(RR, 0.95, 'Projection: UTM Zone 11N (NAD83)  ·  Hillshade az 315°  ·  Map by Peter Caprio  ·  Generated with Claude Code', CORMI('Medium', 9), color=INK2, ha='right')
+else:
+    FY = 2.45
+    ov.plot([MX, RR], [FY + 0.26, FY + 0.26], color=INK, lw=0.7)
+    for k, (a, b) in enumerate(src):
+        otext(MX, FY - k * 0.2, a + ':', CORM('Bold', 9.5), color=INK)
+        wl = wrap(b, lambda s_: CORM('Medium', s_), 9.5, RR - MX - 2.15)
+        otext(MX + 2.1, FY - k * 0.2, wl[0] + ('…' if len(wl) > 1 and False else ''), CORM('Medium', 9.5), color=INK2)
+        if len(wl) > 1:
+            # second line (rare) shifts remaining rows: handled by short sources above
+            otext(MX + 2.1, FY - k * 0.2 - 0.15, wl[1], CORM('Medium', 9.5), color=INK2)
+    otext(RR, 1.02, 'Projection: UTM Zone 11N (NAD83)  ·  Hillshade az 315°  ·  Map by Peter Caprio  ·  Generated with Claude Code', CORMI('Medium', 10), color=INK2, ha='right')
 fig.savefig(OUT, dpi=DPI, facecolor=PAPER)
 print('saved', OUT)

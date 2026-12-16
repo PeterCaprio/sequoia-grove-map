@@ -35,3 +35,7 @@ Large downloads are not committed. Put them under `data/` as the scripts expect.
 | Public lands | NPS boundaries; USFS EDW (wilderness, Giant Sequoia National Monument) |
 
 CALVEG dominance types are grouped into 15 broad assemblages in `scripts/03_veg.py`. "Barren" is shown as rock.
+
+## 22 x 28 in edition
+
+`PROFILE=22x28 python3 scripts/04_map.py 300 output/preview.png` renders a 22 x 28 in sheet: same map extent, with a two-column grove list (acres only), shorter title block and the sources moved into the right column.
