@@ -765,7 +765,25 @@ else:
                 otext(x0 + 0.27, yy, r_.Name, CORM('SemiBold', 10.2), color=INK)
                 otext(x0 + colw, yy, f'{r_.Acres:,.0f}' if r_.Acres >= 1 else f'{r_.Acres:.1f}', CORM('SemiBold', 10.2), color=INK, ha='right'); yy -= ROWH
         ends.append(yy)
-    y = min(ends) - 0.12
+    y = min(ends) - 0.14
+    # histogram: acres by grove, in grove-number order
+    otext(RX, y, 'ACRES BY GROVE', CINZ('SemiBold', 10), color=RUST_D)
+    otext(RR, y, 'groves 1–83 in numbered order; acres labelled above 900', CORMI('Medium', 10), color=INK2, ha='right')
+    ov.plot([RX, RR], [y - 0.06, y - 0.06], color=RUST, lw=0.5, alpha=.7)
+    HB = 0.92; base = y - 0.14 - 1.22; bw_ = RW / len(g)
+    for gv in (1000, 2000):
+        ov.plot([RX, RR], [base + HB * gv / g.Acres.max()] * 2, color=INK2, lw=0.35, alpha=0.45, ls=(0, (2, 2)))
+        otext(RR, base + HB * gv / g.Acres.max() + 0.02, f'{gv:,} ac', CORMI('Medium', 8), color=INK2, ha='right')
+    for _, r_ in g.iterrows():
+        xb = RX + (r_.num - 0.5) * bw_; hb = max(HB * r_.Acres / g.Acres.max(), 0.012)
+        ov.add_patch(Rectangle((xb - bw_ * 0.36, base), bw_ * 0.72, hb, fc=RUST, ec='none', alpha=0.92))
+        if r_.Acres >= 900: otext(xb, base + hb + 0.04, f'{r_.Acres:,.0f}', CORM('SemiBold', 8.2), color=INK, ha='center', va='bottom', rotation=90)
+    ov.plot([RX, RR], [base, base], color=INK, lw=0.8)
+    for n_ in [1] + list(range(10, 81, 10)) + [83]:
+        xb = RX + (n_ - 0.5) * bw_
+        ov.plot([xb, xb], [base, base - 0.04], color=INK, lw=0.6)
+        otext(xb, base - 0.06, str(n_), CORM('Medium', 8.5), color=INK2, ha='center', va='top')
+    y = base - 0.55
     otext(RX, y, 'STOIC TREES', CINZ('SemiBold', 10), color=RUST_D)
     otext(RR, y, 'single giants outside any grove; not numbered or counted in totals', CORMI('Medium', 10), color=INK2, ha='right')
     ov.plot([RX, RR], [y - 0.06, y - 0.06], color=RUST, lw=0.5, alpha=.7); y -= ROWH + 0.04
