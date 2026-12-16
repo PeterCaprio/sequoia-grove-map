@@ -263,7 +263,7 @@ def clear_of_labels(seg, pad=5):
         for q in placed:
             if q[0] - pad < px < q[2] + pad and q[1] - pad < py < q[3] + pad: return False
     return True
-def best_path(lines, need_m, margin_m=2500, maxang=62, avoid=True, nolake=False):
+def best_path(lines, need_m, margin_m=2500, maxang=62, avoid=True, nolake=False, near=None):
     geoms = []
     for ln in lines: geoms += list(ln.geoms) if ln.geom_type.startswith('Multi') else [ln]
     uu = unary_union(geoms); mg = uu if uu.geom_type == 'LineString' else linemerge(uu); parts = list(mg.geoms) if mg.geom_type == 'MultiLineString' else [mg]
@@ -289,21 +289,22 @@ def best_path(lines, need_m, margin_m=2500, maxang=62, avoid=True, nolake=False)
             turn = np.abs(np.diff(a)).sum() + np.ptp(a) * 2
             if abs(np.degrees(a).mean()) > maxang: continue
             if nolake and LAKE_U.intersects(LineString(seg)): continue
+            if near is not None and np.hypot(*(seg.mean(axis=0) - near[0])) > near[1]: continue
             if avoid and not clear_of_labels(seg): continue
             if best is None or turn < best[0]: best = (turn, seg.copy())
     return None if best is None else best[1]
 fl2 = flow[flow.gnis_name.notna()]
 LAKE_U = unary_union([gm for gm in water[water.areasqkm > 0.5].geometry]).buffer(250)
-def river_label(name, size, track=0.0, off=0.07, color=WATER_T, must=False, maxang=62):
+def river_label(name, size, track=0.0, off=0.07, color=WATER_T, must=False, maxang=62, near=None):
     nolake = name == 'North Fork Kings River'
     sub = fl2[fl2.gnis_name == name]
     if not len(sub): return
     def attempt(lab, sz, **kw):
         f = CORMI('Medium', sz)
         w = (TextPath((0, 0), lab, prop=f).get_extents().width + track * (len(lab) - 1)) * INCH_M / 72.0
-        return best_path(list(sub.geometry), w * 1.06, maxang=maxang, nolake=nolake, **kw), f, lab
+        return best_path(list(sub.geometry), w * 1.06, maxang=maxang, nolake=nolake, near=near, **kw), f, lab
     seg, f, lab = attempt(name, size)
-    if seg is None and P22:
+    if seg is None and (P22 or near is not None):
         for sz_ in (size - 0.8, size - 1.6, size - 2.4):
             seg, f, lab = attempt(name, sz_)
             if seg is not None: break
@@ -383,14 +384,16 @@ for _, r in trees.iterrows(): reserve(r.pt.x, r.pt.y, 0.1)
 PEAKS = [('Mount Whitney', 14505), ('Mount Langley', 14032), ('Mount Tyndall', 14019), ('Mount Williamson', 14379), ('Mount Brewer', 13570),
          ('Mount Kaweah', 13807), ('Alta Peak', 11204), ('Moro Rock', 6725), ('Mount Silliman', 11188), ('Triple Divide Peak', 12634),
          ('Homers Nose', None), ('Buck Rock', None), ('Spanish Mountain', None), ('Mount Eisen', None), ('Mount Stewart', None), ('Table Mountain', None),
-         ('Mount Hutchings', None), ('Jordan Peak', None), ('Sirretta Peak', None), ('Kern Peak', None), ('The Needles', None), ('Tehipite Dome', None),
+         ('Mount Hutchings', None), ('Jordan Peak', 9115), ('Sirretta Peak', None), ('Kern Peak', None), ('The Needles', None), ('Tehipite Dome', 7708),
          ('Dome Rock', None), ('Mount Harrington', None),
          ('Sawtooth Peak', 12343), ('Lippincott Mountain', None), ('Eagle Scout Peak', None), ('Black Kaweah', None), ('Charlotte Dome', None), ('Kettle Dome', None),
-         ('Ball Dome', None), ('Castle Rocks', None), ('Sheep Mountain', None), ('Sherman Peak', None), ('Tharps Rock', None), ('Mount Maddox', None),
-         ('Cahoon Rock', None), ('Mount Stanford', None), ('Midway Mountain', None), ('Mount Florence', None), ('Lookout Mountain', None), ('Maggie Mountain', None),
-         ('Mount Genevra', None), ('Mount Gould', None), ('Mount Pinchot', None), ('Sentinel Dome', None), ('Miners Nose', None), ('Hogback Peak', None)]
+         ('Ball Dome', None), ('Castle Rocks', None), ('Sheep Mountain', 10045), ('Sherman Peak', 9905), ('Tharps Rock', None), ('Mount Maddox', None),
+         ('Cahoon Rock', None), ('Mount Stanford', None), ('Midway Mountain', None), ('Mount Florence', 12432), ('Lookout Mountain', None), ('Maggie Mountain', None),
+         ('Mount Genevra', None), ('Mount Gould', None), ('Mount Pinchot', 13495), ('Sentinel Dome', None), ('Hogback Peak', None)]
 MAJOR = {'Sawtooth Peak', 'Mount Whitney', 'Mount Langley', 'Mount Tyndall', 'Mount Williamson', 'Mount Brewer', 'Mount Kaweah', 'Alta Peak', 'Moro Rock', 'Mount Silliman',
          'Triple Divide Peak', 'Homers Nose', 'Buck Rock', 'Tehipite Dome', 'Spanish Mountain', 'Dome Rock', 'Jordan Peak', 'Table Mountain'}
+ELEV22 = {'Tehipite Dome', 'Mount Florence', 'Mount Pinchot', 'Jordan Peak', 'Sherman Peak', 'Sheep Mountain'}
+if not P22: PEAKS.append(('Miners Nose', None))
 sm = gn[gn.feature_class == 'Summit']
 def lookup(nm):
     c = sm[sm.feature_name == nm]
@@ -412,7 +415,7 @@ def place_peaks(want_major):
             (0.1, 0.1, 'left', 'bottom'), (-0.1, 0.1, 'right', 'bottom'), (0.1, -0.1, 'left', 'top'), (-0.1, -0.1, 'right', 'top')], force=False)
     if t is None: continue                                   # no clear space: skip the peak rather than overprint
     ax.plot(pt.x, pt.y, marker='^', ms=6.2 if major else 5.2, mfc='#4A3A26', mec=HALO, mew=0.8, zorder=10)
-    if ft is not None and ft >= 11000:                      # elevations only on the high peaks
+    if ft is not None and (ft >= 11000 or (P22 and key in ELEV22)):                      # elevations only on the high peaks
         bx = t.get_window_extent(REN); mk = ax.transData.transform((pt.x, pt.y)); done = False
         for above in (False, True):                         # under the name, else above it; never over the peak icon
             yy = bx.y1 + 0.015 * DPI if above else bx.y0 - 0.015 * DPI
@@ -605,7 +608,8 @@ for nm, sz, tr, off in [('Kings River', 15, 4.5, 0.09), ('Kaweah River', 14, 4.0
                         ('Deer Creek', 10, 0.4, 0.06), ('White River', 10, 0.4, 0.06), ('Bubbs Creek', 9.5, 0.3, 0.06), ('Roaring River', 9.5, 0.3, 0.06),
                         ('Kern-Kaweah River', 9.5, 0.3, 0.06), ('Mill Creek', 9.5, 0.3, 0.06), ('North Fork Tule River', 9.5, 0.3, 0.06), ('Big Creek', 9.5, 0.3, 0.06)]:
     if P22 and nm == 'Middle Fork Kaweah River': continue
-    river_label(nm, sz, tr, off, must=nm in T1, maxang=89 if nm in ('Kern River', 'South Fork Kern River', 'Little Kern River') else 62)
+    nr = ((np.array(ll2xy(-118.528, 36.793)), 4200.0) if P22 and nm == 'South Fork Kings River' else None)
+    river_label(nm, sz, tr, off, must=nm in T1, maxang=89 if (nm in ('Kern River', 'South Fork Kern River', 'Little Kern River') or nr is not None) else 62, near=nr)
 # road names go in after the rivers so the river names keep their best stretches
 for rn in ['CA 198', 'CA 180', 'CA 190', 'CA 245', 'CA 65', 'CA 63', 'CA 168', 'CA 155'] + ([] if P22 else ['Generals Highway']) + ['Mineral King Road', 'Kings Canyon Road']:
     road_label(rn, 9.2 if rn.startswith('CA') else 8.8)
@@ -794,9 +798,10 @@ else:
         xb = RX + (n_ - 0.5) * bw_
         ov.plot([xb, xb], [base, base - 0.04], color=INK, lw=0.6)
         otext(xb, base - 0.06, str(n_), CORM('Medium', 8.5), color=INK2, ha='center', va='top')
-    y = base - 0.55
+    otext((RX + RR) / 2, base - 0.27, 'Grove number', CORMI('Medium', 9), color=INK2, ha='center', va='top')
+    y = base - 0.78
     otext(RX, y, 'STOIC TREES', CINZ('SemiBold', 10), color=RUST_D)
-    otext(RR, y, 'single giants outside any grove; not numbered or counted in totals', CORMI('Medium', 10), color=INK2, ha='right')
+    otext(RR, y, 'solitary giant sequoias outside of any grove', CORMI('Medium', 10), color=INK2, ha='right')
     ov.plot([RX, RR], [y - 0.06, y - 0.06], color=RUST, lw=0.5, alpha=.7); y -= ROWH + 0.04
     for k_, (_, r_) in enumerate(trees.iterrows()):
         x0 = RX + (k_ % 2) * (colw + 0.35); yk = y - (k_ // 2) * ROWH
