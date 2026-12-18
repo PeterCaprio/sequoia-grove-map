@@ -42,8 +42,8 @@ These came up as fixes on past maps. Get them right on the first render.
   drifting to blue-teal (blue means water).
 - "Barren" shows as rock; snow/ice near white. Agriculture is drawn from **real field polygons**
   (DWR crop mapping), colored by crop class with muted greens and tans, never as a flat fill.
-- The subject (groves) is the only saturated color: rust `#8E3B1E` with dark edge `#5E2410` and
-  a paper halo outline.
+- The map's subject is the only saturated color. Default accent: rust `#8E3B1E` with dark edge
+  `#5E2410` and a paper halo outline.
 - Context lines: roads thin brown, cased only for highways; park boundary dash-dot dark green;
   monument dashed brown; wilderness fine dotted. Water muted blue `#4F7C8F`, reservoirs `#8FB4C1`.
 
@@ -55,9 +55,9 @@ These came up as fixes on past maps. Get them right on the first render.
 - Locator inset of the state, top right. Graticule ticks on the neatline in `36°30′N` form.
   Scale bar km + mi and a small compass rose in a boxed corner of the map.
 - Right column, in this order: **subject list** (grouped by watershed or region, numbered
-  north→south, with acreage and elevation, and bars for magnitude when there is room) → summary
-  chart (e.g. acres-by-grove histogram with labeled axis) → special cases (stoic trees, altered
-  groves: logged / burned with thresholds stated) → **map key** → **habitat legend** → **sources**.
+  north→south, with key measures such as area and elevation, and bars for magnitude when there is
+  room) → summary chart (with labeled axes) → special cases or notable subsets → disturbance
+  history (with thresholds stated) → **map key** → **habitat legend** → **sources**.
 - Units: acres, feet for elevation (state the source datum/accuracy in sources), both km and mi
   on the scale bar.
 - Sources block: bold lead-in per layer, full agency/dataset names and years. Then a credit line:
