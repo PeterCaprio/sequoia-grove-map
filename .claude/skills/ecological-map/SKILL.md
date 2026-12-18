@@ -18,8 +18,7 @@ reads like a field guide's plate. The landscape is the main act.
 These came up as fixes on past maps. Get them right on the first render.
 
 **Labels & type**
-- Every subject feature (each grove, plot, population) is identified. Name it on the map beside
-  the feature; when crowded, use a thin leader. Number + legend list is the fallback, not the default.
+- If the map shows a particular collection of features or species, name each one on the map.
 - Label size follows the feature's size/importance in tiers (e.g. grove acres ≥800 / ≥250 / ≥60 /
   ≥15 / smaller). Lone trees and minor features get the smallest tier.
 - On-map text stays small enough that relief and habitat color still read through it everywhere.
