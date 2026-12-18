@@ -19,8 +19,7 @@ These came up as fixes on past maps. Get them right on the first render.
 
 **Labels & type**
 - If the map shows a particular collection of features or species, name each one on the map.
-- Label size follows the feature's size/importance in tiers (e.g. grove acres ≥800 / ≥250 / ≥60 /
-  ≥15 / smaller). Lone trees and minor features get the smallest tier.
+- Label size follows each feature's size or importance, in 3–5 steps.
 - On-map text stays small enough that relief and habitat color still read through it everywhere.
   If a cluster looks like a word cloud, cut context labels (minor peaks, hamlets) before shrinking
   subject labels below the minimum.
