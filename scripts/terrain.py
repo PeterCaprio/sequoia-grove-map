@@ -73,7 +73,7 @@ def tint_dry(z):
 # Habitat-based rendering (CALVEG broad assemblages -> colour, modulated by hillshade)
 VEG_COL={1:'#476A30',2:'#628A47',3:'#3A5E4B',4:'#2C4A27',5:'#96AA4C',6:'#B6B06B',7:'#9A8D5B',8:'#B6AE88',
          9:'#D8C88F',10:'#A8BF79',11:'#C2BAAA',12:'#F4F5F2',13:'#CDBFAE',14:'#9DBBC4',15:'#CBC797'}
-def render_veg(z,veg,res=30.):
+def render_veg(z,veg,res=30.,shaded=True):
     from scipy.ndimage import distance_transform_edt
     z=np.nan_to_num(z,nan=100)
     zs=gaussian_filter(z,0.8)
@@ -132,6 +132,7 @@ def render_veg(z,veg,res=30.):
     # normalise by total weight (weights sum ~1 but edge blur may leave <1)
     tot=sum(gaussian_filter((veg==k).astype(np.float32),1.1) for k in VEG_COL if (veg==k).any())
     base=acc/np.maximum(tot[...,None],1e-3)
+    if not shaded: return np.clip(base,0,1),None      # flat albedo for external renderers
     hs,slope=hs_multi(zs,res,ve=2.0)
     hs=(hs-np.percentile(hs,1))/(np.percentile(hs,99.5)-np.percentile(hs,1)); hs=np.clip(hs,0,1)
     rel=zs-gaussian_filter(zs,18); ao=np.clip(rel/260.,-1,1)

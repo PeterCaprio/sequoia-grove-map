@@ -11,3 +11,5 @@ data/veg/cvx/
 output/*.png
 .env
 data/crops/
+output/blender/
+output/*.zip
